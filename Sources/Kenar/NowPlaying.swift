@@ -1,0 +1,180 @@
+import AppKit
+import ImageIO
+import KenarCore
+import os
+
+private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
+
+/// What Spotify is playing, from the notification Spotify posts on every change: no permission, no polling. The
+/// cover comes from Spotify's public oEmbed endpoint (300 px), fetched once per song and kept for the last 30.
+@MainActor final class NowPlaying {
+    static let shared = NowPlaying()
+
+    /// Called with each card to show, and again with its cover once that has loaded.
+    var onCard: ((TrackCard) -> Void)?
+    private(set) var current: TrackCard?
+    private var lastGesture: (command: TrackCommand, at: Date, side: Double?)?
+    /// The card last put on screen; a cover arriving soon after is sent to it.
+    private var shown: TrackCard?
+    private var covers: [String: (image: Data, accent: TrackCard.Colour?)] = [:]
+    private var coverOrder: [String] = []
+    private var loading: Set<String> = []
+    private var observer: (any NSObjectProtocol)?
+
+    private struct State: Sendable {
+        var id: String
+        var title: String
+        var artist: String
+        var album: String
+        var player: String
+        var duration: Double?
+        var position: Double?
+    }
+
+    func start() {
+        guard observer == nil else { return }
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main
+        ) { note in
+            let info = note.userInfo ?? [:]
+            let number = { (key: String) -> Double? in (info[key] as? NSNumber)?.doubleValue }
+            let state = State(
+                id: info["Track ID"] as? String ?? "", title: info["Name"] as? String ?? "",
+                artist: info["Artist"] as? String ?? "", album: info["Album"] as? String ?? "",
+                player: info["Player State"] as? String ?? "",
+                duration: number("Duration").map { $0 / 1000 }, position: number("Playback Position"))
+            MainActor.assumeIsolated { NowPlaying.shared.receive(state) }
+        }
+        musicLog.info("listening for Spotify")
+    }
+
+    /// Stops listening, so no cover is fetched while the song card is off.
+    func stop() {
+        guard let observer else { return }
+        DistributedNotificationCenter.default().removeObserver(observer)
+        self.observer = nil
+        musicLog.info("stopped listening for Spotify")
+    }
+
+    /// A bottom-edge gesture sent `command`: the change Spotify reports next is the user's doing.
+    /// `side` is the way the finger flicked (+1 right, -1 left), nil for a tap.
+    func noteGesture(_ command: TrackCommand, side: Double? = nil) {
+        lastGesture = (command, Date(), side)
+    }
+
+    private func receive(_ state: State) {
+        guard state.player != "Stopped", !state.id.isEmpty else {
+            current = nil
+            return
+        }
+        let previous = current
+        let recent = lastGesture.flatMap { Date().timeIntervalSince($0.at) < 2 ? $0 : nil }
+        let gesture = recent?.command
+        let playing = state.player == "Playing"
+        // The first report after Kenar starts is no change of song: only a gesture of the user's makes it a card.
+        let known = previous != nil
+        let newSong = known && previous?.id != state.id
+        let reason: TrackCard.Reason? =
+            switch gesture {
+            case .next: newSong || !known ? .next : nil
+            // "Previous" a few seconds into a song starts it again: same song, back at the start.
+            case .previous: newSong || !known || (state.position ?? .infinity) < 3 ? .previous : nil
+            case .playPause: !known || previous?.playing != playing ? (playing ? .resumed : .paused) : nil
+            case nil: newSong && playing ? .changed : nil
+            }
+        let cached = covers[state.id]
+        let card = TrackCard(
+            id: state.id, title: state.title, artist: state.artist, album: state.album, playing: playing,
+            duration: state.duration, position: state.position, stamp: Date(), artwork: cached?.image,
+            reason: reason ?? previous?.reason ?? .changed, accent: cached?.accent,
+            side: reason == .next || reason == .previous ? recent?.side : nil)
+        current = card
+        // A seek, or a pause or resume made elsewhere, updates the state without a card.
+        guard let reason else { return }
+        lastGesture = nil
+        shown = card
+        musicLog.info(
+            "song card: \(reason.rawValue, privacy: .public), cover \(cached == nil ? "loading" : "cached", privacy: .public)"
+        )
+        onCard?(card)
+        if cached == nil { loadCover(for: card.id) }
+    }
+
+    private func loadCover(for id: String) {
+        guard !loading.contains(id), let track = id.split(separator: ":").last, id.hasPrefix("spotify:track:"),
+            var lookup = URLComponents(string: "https://open.spotify.com/oembed")
+        else { return }
+        lookup.queryItems = [URLQueryItem(name: "url", value: "https://open.spotify.com/track/\(track)")]
+        guard let url = lookup.url else { return }
+        loading.insert(id)
+        Task {
+            defer { self.loading.remove(id) }
+            guard let (meta, _) = try? await URLSession.shared.data(from: url),
+                let json = try? JSONSerialization.jsonObject(with: meta) as? [String: Any],
+                let thumbnail = (json["thumbnail_url"] as? String).flatMap(URL.init(string:)),
+                let (image, _) = try? await URLSession.shared.data(from: thumbnail), NSImage(data: image) != nil
+            else {
+                musicLog.info("no cover for this song")
+                return
+            }
+            self.keep(image, for: id)
+        }
+    }
+
+    private func keep(_ image: Data, for id: String) {
+        let accent = Self.accent(of: image)
+        if covers[id] == nil {
+            coverOrder.append(id)
+            if coverOrder.count > 30 { covers[coverOrder.removeFirst()] = nil }
+        }
+        covers[id] = (image, accent)
+        if var card = current, card.id == id {
+            card.artwork = image
+            card.accent = accent
+            current = card
+        }
+        // The card on screen gets its cover if it is still up; one shown long ago is not brought back.
+        guard var card = shown, card.id == id, Date().timeIntervalSince(card.stamp) < 6 else { return }
+        card.artwork = image
+        card.accent = accent
+        card.playing = current?.id == id ? current?.playing ?? card.playing : card.playing
+        shown = card
+        onCard?(card)
+    }
+
+    /// The cover's colour, weighted to its vivid pixels so a dark cover with one bright patch glows in that patch's
+    /// colour; a grey cover gives its grey.
+    private static func accent(of data: Data) -> TrackCard.Colour? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let space = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        let side = 12
+        guard
+            let context = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let raw = context.data else { return nil }
+        let bytes = raw.assumingMemoryBound(to: UInt8.self)
+        var red = 0.0
+        var green = 0.0
+        var blue = 0.0
+        var total = 0.0
+        for pixel in 0..<(side * side) {
+            let r = Double(bytes[pixel * 4]) / 255
+            let g = Double(bytes[pixel * 4 + 1]) / 255
+            let b = Double(bytes[pixel * 4 + 2]) / 255
+            let top = max(r, g, b)
+            let saturation = top > 0 ? (top - min(r, g, b)) / top : 0
+            let weight = 0.02 + saturation * saturation * top
+            red += r * weight
+            green += g * weight
+            blue += b * weight
+            total += weight
+        }
+        return TrackCard.Colour(red: red / total, green: green / total, blue: blue / total)
+    }
+}

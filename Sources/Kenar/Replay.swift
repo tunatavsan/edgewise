@@ -1,0 +1,100 @@
+import Foundation
+import KenarCore
+
+/// Replays a recorded probe session (`frames.jsonl`) through the slide detector and prints how each step scores.
+/// `Kenar --replay=<frames.jsonl>`; a development check that the Swift detector matches the recorded analysis.
+enum Replay {
+    static let tasks: [String: CalibrationTask] = [
+        "right-strokes": .slideRight, "right-slow": .slideRight, "right-fast": .slideRight,
+        "left-strokes": .slideLeft, "left": .slideLeft, "fine": .fine, "tap": .tap, "click": .click,
+        "drag": .drag, "typing": .typing, "two-finger": .twoFinger, "thumb": .typing, "pointer-edge": .tap,
+        "hold-right": .tap, "hold-left": .tap,
+    ]
+
+    /// Peeks (`touched`) that were not followed by a slide from the same rest: the level shown to a resting touch.
+    static func peeks(_ frames: [Frame], surface: Surface) -> Int {
+        var recognizer = EdgeRecognizer(thresholds: GestureThresholds(), surface: surface)
+        var count = 0
+        var pending = false
+        for frame in frames {
+            for event in recognizer.feed(frame) {
+                switch event {
+                case .touched: pending = true
+                case .began: pending = false
+                case .released:
+                    if pending { count += 1 }
+                    pending = false
+                default: break
+                }
+            }
+        }
+        return count + (pending ? 1 : 0)
+    }
+
+    /// Bottom-edge flicks the swipe rule fires on. No recorded step asks for one, so every fire is a false one.
+    static func flicks(_ frames: [Frame], surface: Surface) -> (fired: Int, judged: Int) {
+        var recognizer = EdgeRecognizer(thresholds: GestureThresholds(), surface: surface)
+        var swipe = BottomSwipe(thresholds: GestureThresholds(), surface: surface)
+        var fired = 0
+        var judged = 0
+        for frame in frames {
+            _ = recognizer.feed(frame)
+            guard let verdict = swipe.feed(frame, sliding: recognizer.isActive) else { continue }
+            judged += 1
+            if verdict.rejection == nil { fired += 1 }
+        }
+        return (fired, judged)
+    }
+
+    static func run(_ path: String) {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+            print("cannot read \(path)")
+            return
+        }
+        var byStep: [String: [Frame]] = [:]
+        for line in text.split(separator: "\n") {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                object["dev"] as? Int == 109, let step = object["step"] as? String, let stamp = object["ts"] as? Double,
+                let raw = object["c"] as? [[Double]]
+            else { continue }
+            // A short or malformed row is skipped rather than trusted.
+            let contacts = raw.filter { $0.count >= 7 && Int(exactly: $0[1]).map { (3...6).contains($0) } == true }
+                .filter { Int(exactly: $0[0]) != nil }
+                .map {
+                    Contact(
+                        id: Int($0[0]), x: $0[2], y: $0[3], size: $0[6],
+                        fingerID: $0.count > 12 ? Int(exactly: $0[12]) ?? 0 : 0,
+                        elongation: $0.count > 8 && $0[8] > 0 ? $0[7] / $0[8] : 1)
+                }
+            let frame = Frame(
+                time: stamp * 1000, contacts: contacts, buttonDown: (object["btn"] as? Int ?? 0) != 0,
+                sinceKeyPress: object["key"] as? Double ?? .infinity)
+            byStep[String(step.split(separator: "#")[0]), default: []].append(frame)
+        }
+        let surface = Surface.macBookPro14
+        var total: [CalibrationRecording] = []
+        var peekTotals: [String: Int] = [:]
+        var flickTotals = (fired: 0, judged: 0)
+        for frames in byStep.values {
+            let counted = flicks(frames, surface: surface)
+            flickTotals = (flickTotals.fired + counted.fired, flickTotals.judged + counted.judged)
+        }
+        for (name, frames) in byStep.sorted(by: { $0.key < $1.key }) {
+            guard let task = tasks[name] else { continue }
+            let recording = CalibrationRecording(task: task, frames: frames)
+            total.append(recording)
+            let score = CalibrationAnalysis.score([recording], thresholds: GestureThresholds(), surface: surface)
+            let result = task.shouldActivate
+                ? "slides \(score.slidesCaught)/\(score.slides)" : "false starts \(score.falseStarts)/\(score.others)"
+            let shown = peeks(frames, surface: surface)
+            peekTotals[name.hasPrefix("hold") ? "wanted" : task.shouldActivate ? "slide" : "unwanted", default: 0] +=
+                shown
+            print("\(name.padding(toLength: 14, withPad: " ", startingAt: 0)) \(result), level shown at rest \(shown)")
+        }
+        let all = CalibrationAnalysis.score(total, thresholds: GestureThresholds(), surface: surface)
+        print("total: slides \(all.slidesCaught)/\(all.slides), false starts \(all.falseStarts)/\(all.others)")
+        print("level shown at rest: on hold steps \(peekTotals["wanted"] ?? 0), on taps, clicks, drags, typing, "
+            + "scrolls \(peekTotals["unwanted"] ?? 0), before slides \(peekTotals["slide"] ?? 0)")
+        print("bottom flicks fired \(flickTotals.fired) (all false here), sideways bottom touches judged \(flickTotals.judged)")
+    }
+}
