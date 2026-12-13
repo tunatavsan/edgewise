@@ -2,7 +2,7 @@ import Foundation
 
 /// What the user was asked to do while a stretch of frames was recorded.
 public enum CalibrationTask: String, Codable, Sendable, CaseIterable {
-    case slideRight, slideLeft, fine, tap, click, drag, typing, twoFinger
+    case slideRight, slideLeft, fine, seekTop, tap, click, drag, typing, twoFinger
 
     /// Slides should activate; everything else should not.
     public var shouldActivate: Bool {
@@ -11,6 +11,9 @@ public enum CalibrationTask: String, Codable, Sendable, CaseIterable {
         default: false
         }
     }
+
+    /// Sideways strokes along the top edge should seek; nothing else should.
+    public var shouldSeek: Bool { self == .seekTop }
 }
 
 public struct CalibrationRecording: Sendable {
@@ -43,6 +46,12 @@ public struct CalibrationResult: Sendable {
     public var fingerSize: Double
     public var palmSize: Double?
     public var typingGap: Double?
+    /// Top-edge seeks replayed with the chosen thresholds; nil when the session has no top-edge strokes.
+    public var seekScore: CalibrationScore?
+    /// The same with the standard top strip, to compare.
+    public var defaultSeekScore: CalibrationScore?
+    /// How far from the top the user's deliberate seeks landed (90th percentile, mm).
+    public var topLanding: Double?
 }
 
 /// Derives personal thresholds from a calibration session and scores them by replaying every recorded touch through
@@ -100,6 +109,72 @@ public enum CalibrationAnalysis {
         return score
     }
 
+    /// Deliberate top-edge strokes (one finger, at least 8 mm sideways, landing in the top 30 %) that seek, and other
+    /// touches that would start one. A started seek counts as a false one even when it is called off later: the
+    /// pointer already stopped.
+    public static func seekScore(_ recordings: [CalibrationRecording], thresholds: GestureThresholds, surface: Surface)
+        -> CalibrationScore
+    {
+        var score = CalibrationScore(slidesCaught: 0, slides: 0, falseStarts: 0, others: 0)
+        for recording in recordings {
+            for sequence in touches(in: recording.frames) {
+                var seek = TopSeek(thresholds: thresholds, surface: surface)
+                var began = false
+                var ended = false
+                for frame in sequence {
+                    for event in seek.feed(frame, sliding: false) {
+                        if event == .began { began = true }
+                        if case .ended = event { ended = true }
+                    }
+                }
+                if recording.task.shouldSeek {
+                    guard landing(sequence, surface: surface) != nil else { continue }
+                    score.slides += 1
+                    if began && ended { score.slidesCaught += 1 }
+                } else {
+                    score.others += 1
+                    if began { score.falseStarts += 1 }
+                }
+            }
+        }
+        return score
+    }
+
+    /// Where a deliberate top-edge stroke landed, as a share of the height from the top; nil for anything else.
+    static func landing(_ sequence: [Frame], surface: Surface) -> Double? {
+        guard let first = sequence.first?.contacts.first, sequence.allSatisfy({ $0.contacts.count <= 1 }),
+            !sequence.contains(where: \.buttonDown), 1 - first.y <= 0.3
+        else { return nil }
+        let xs = sequence.compactMap { $0.contacts.first(where: { $0.id == first.id })?.x }
+        guard let low = xs.min(), let high = xs.max(), (high - low) * surface.widthMillimetres >= 8 else { return nil }
+        return 1 - first.y
+    }
+
+    /// The top strip from where the user's seeks landed, never narrower than the default unless touches from the
+    /// other steps (typing, taps, clicks, drags) would seek. A sideways pointer move along the top is the same
+    /// movement as a seek, so it is not asked for: it only ever narrowed the strip below the user's own seeks.
+    static func topBand(_ recordings: [CalibrationRecording], base: GestureThresholds, surface: Surface)
+        -> (band: Double, landing: Double?)
+    {
+        let landings = recordings.filter { $0.task.shouldSeek }
+            .flatMap { touches(in: $0.frames).compactMap { landing($0, surface: surface) } }.sorted()
+        guard landings.count >= 3, let high = percentile(landings, 0.9) else { return (base.topBand, nil) }
+        let step = 0.5 / surface.heightMillimetres
+        let widest = clamp(
+            max(high + 1.5 / surface.heightMillimetres, GestureThresholds().topBand), GestureThresholds.minimumTopBand, 0.2)
+        var best = (band: base.topBand, rank: Int.min)
+        var band = widest
+        while band >= GestureThresholds.minimumTopBand - 1e-9 {
+            var thresholds = base
+            thresholds.topBand = band
+            let rank = rank(seekScore(recordings, thresholds: thresholds, surface: surface))
+            // Ties go to the wider strip: as safe, and more forgiving of where the finger lands.
+            if rank > best.rank { best = (band, rank) }
+            band -= step
+        }
+        return (best.band, high * surface.heightMillimetres)
+    }
+
     public static func analyse(_ recordings: [CalibrationRecording], surface: Surface) -> CalibrationResult {
         let defaults = GestureThresholds()
         var thresholds = defaults
@@ -127,10 +202,18 @@ public enum CalibrationAnalysis {
         // Keep whichever of the personal and the default thresholds scores better on this user's own touches.
         let personal = score(recordings, thresholds: thresholds, surface: surface)
         let standard = score(recordings, thresholds: defaults, surface: surface)
-        let chosen = rank(personal) >= rank(standard) ? thresholds : defaults
+        let personalChosen = rank(personal) >= rank(standard)
+        var chosen = personalChosen ? thresholds : defaults
+        // The top strip is set on its own, from the top-edge steps, with whichever edge thresholds won.
+        let top = topBand(recordings, base: chosen, surface: surface)
+        chosen.topBand = top.band
+        let seeks = seekScore(recordings, thresholds: chosen, surface: surface)
+        let standardSeeks = seekScore(recordings, thresholds: defaults, surface: surface)
         return CalibrationResult(
-            thresholds: chosen, score: chosen == thresholds ? personal : standard, defaultScore: standard,
-            fingerSize: fingerSize, palmSize: palmSize, typingGap: typingGap)
+            thresholds: chosen, score: personalChosen ? personal : standard, defaultScore: standard,
+            fingerSize: fingerSize, palmSize: palmSize, typingGap: typingGap,
+            seekScore: seeks.slides > 0 ? seeks : nil, defaultSeekScore: seeks.slides > 0 ? standardSeeks : nil,
+            topLanding: top.landing)
     }
 
     /// False starts weigh three times a missed slide: an accidental change is worse than a slide that needs a retry.

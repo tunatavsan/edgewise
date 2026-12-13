@@ -72,6 +72,7 @@ import Testing
         let old = #"{"swipe":{"enabled":true,"taps":true},"appearance":{"showHUD":true}}"#
         let settings = Settings.decode(Data(old.utf8))
         #expect(settings.swipe.spotifyDirect)
+        #expect(settings.swipe.seek)
         #expect(settings.swipe.nextOnRight)
         #expect(settings.appearance.showSongCard)
         #expect(settings.appearance.glass == .dock)
@@ -80,10 +81,12 @@ import Testing
     @Test func turningSpotifyOffSurvivesARoundTrip() {
         var settings = Settings()
         settings.swipe.spotifyDirect = false
+        settings.swipe.seek = false
         settings.appearance.showSongCard = false
         settings.appearance.glass = .lens
         let back = Settings.decode(settings.encoded())
         #expect(!back.swipe.spotifyDirect)
+        #expect(!back.swipe.seek)
         #expect(!back.appearance.showSongCard)
         #expect(back.appearance.glass == .lens)
     }

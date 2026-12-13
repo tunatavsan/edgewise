@@ -1,12 +1,13 @@
 # Kenar
 
-Slide along the edges of your Mac's trackpad to change the volume and the screen brightness, and tap or flick
-the bottom edge to control music. *Kenar* is Turkish for *edge*.
+Slide along the edges of your Mac's trackpad to change the volume and the screen brightness, tap or flick the
+bottom edge to control music, and slide along the top edge to move through the song. *Kenar* is Turkish for *edge*.
 
 - **Right edge: volume.** Steps of 5, each with a light haptic tick on the trackpad; a firmer one at 25, 50
   and 75 and at either end.
-- **Left edge: brightness.** Smooth, with soft magnetic stops at 100, 200, 300 and 400 nits. A quick, short
-  flick jumps to the next stop.
+- **Left edge: brightness.** Smooth, with soft magnetic stops at 100, 200, 300 and 400 nits; the reading counts
+  in fifties. A quick, short flick jumps straight to the next stop, 200, 400, 600 nits and, on an XDR display,
+  on to 800, 1000, 1200, 1400 and 1600, without showing anything in between.
 - **Extra brightness on XDR displays.** At the top of the normal range the slide meets a wall: it stretches and
   springs back, so you never pass it by accident. Lift the finger, put it back and push on deliberately, and it
   snaps through to the panel's extra headroom, up to 1600 nits on a MacBook Pro's Liquid Retina XDR display.
@@ -14,6 +15,10 @@ the bottom edge to control music. *Kenar* is Turkish for *edge*.
   way when another app (BetterDisplay's XDR mode, for one) already boosts the panel.
 - **Bottom edge: music.** Tap to play or pause; flick right for the next song, left for the previous one. While
   Spotify is open the command goes straight to Spotify, so a paused video in a browser tab does not catch it.
+- **Top edge: seek.** Slide sideways along the very top of the trackpad to move through the song Spotify is
+  playing; the card shows where you are, with a tick every 10 seconds. Lift to go there, or move down off the
+  edge to call it off. Kenar learns the song's position from Spotify's own notifications, so after Kenar starts
+  it knows the song once Spotify changes song, pauses or resumes.
 - **Speed-aware.** Slow is precise, a fast slide covers more ground.
 - **Headphone limit.** With headphones on, volume stops at 70; push again to go past it.
 - **Its own level display.** A small dark glass capsule above the Dock (or in the middle of the screen) with
@@ -47,6 +52,12 @@ A bottom-edge tap is one finger, under 250 ms, moving less than 2 mm, in the low
 tap-to-click on, the click macOS makes from that tap is taken back, so it does not click whatever is under the
 pointer. A flick is a straight sideways stroke in the lowest 22 % that is still moving when the finger lifts; a
 pointer move that comes to rest before lifting is not a flick.
+
+A seek starts from one finger landing in the top 12 mm, away from the side edges, more than 1.25 s after the
+last key press, that goes at least 3 mm sideways and fairly straight within 0.8 s. The finger may sag as it
+goes; only a clear drop (12 mm below where it landed) lets go without seeking. Calibration widens the strip to
+where your seeks land and narrows it only for typing, taps or clicks that would seek; no touch in the author's
+recordings would have seeked with a strip up to 15 mm.
 
 ## Requirements
 
@@ -123,7 +134,8 @@ Kenar relies on private macOS interfaces, as other trackpad tools do, and a macO
 `MultitouchSupport` to read the trackpad (a fixed 96-byte touch record) and drive its haptic engine,
 `DisplayServices` to set the brightness, the display driver's `IOMFBBrightnessLevel` and `BLNitsCap` registry
 values for the reading in nits, `MediaRemote` to address Spotify (its declaration follows WebKit's BSD-licensed
-`MediaRemoteSPI.h`), Spotify's `PlaybackStateChanged` notification for the song card, and private glass and
+`MediaRemoteSPI.h`; seeking uses its `SeekToPlaybackPosition` command), Spotify's `PlaybackStateChanged`
+notification for the song card and the seek's starting point, and private glass and
 backdrop keys for the level display, which falls back to the public glass when they are missing. If a symbol
 disappears, the feature that needs it stops; if the touch record changes shape, readings would be wrong until
 Kenar is updated. Brightness and the boost apply to the built-in display; with BetterDisplay

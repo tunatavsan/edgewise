@@ -240,6 +240,8 @@ struct TrackpadSlab: View {
     var focus: KenarCore.Edge?
     /// Shows a looping ghost finger sliding along this edge.
     var ghost: KenarCore.Edge?
+    /// Emphasises a strip this share of the height along the top edge (the seek's place) and fades the side bands.
+    var topStrip: Double?
     var pulse = 0
     var dimmed = false
     @Environment(\.colorScheme) private var scheme
@@ -259,17 +261,25 @@ struct TrackpadSlab: View {
                 HStack(spacing: 0) {
                     EdgeBand(
                         action: left, level: leftLevel, side: .left, radius: radius, engaged: engaged == .left,
-                        dimmed: focus != nil && focus != .left, breathing: focus == .left)
+                        dimmed: (focus != nil && focus != .left) || topStrip != nil, breathing: focus == .left)
                         .frame(width: width * band)
                         .opacity(left == .off ? 0 : 1)
                     Spacer(minLength: 0)
                     EdgeBand(
                         action: right, level: rightLevel, side: .right, radius: radius, engaged: engaged == .right,
-                        dimmed: focus != nil && focus != .right, breathing: focus == .right)
+                        dimmed: (focus != nil && focus != .right) || topStrip != nil, breathing: focus == .right)
                         .frame(width: width * band)
                         .opacity(right == .off ? 0 : 1)
                 }
                 .clipShape(shape)
+                if let topStrip {
+                    VStack(spacing: 0) {
+                        TopStrip().frame(height: proxy.size.height * topStrip)
+                        Spacer(minLength: 0)
+                    }
+                    .clipShape(shape)
+                    .transition(.opacity)
+                }
                 LiveFingers(
                     engine: engine, band: band, leftAccent: Theme.accent(left), rightAccent: Theme.accent(right),
                     pulse: pulse)
@@ -289,6 +299,27 @@ struct TrackpadSlab: View {
         .aspectRatio(surface.widthMillimetres / surface.heightMillimetres, contentMode: .fit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live trackpad view")
+    }
+}
+
+/// The strip along the top edge where a sideways slide seeks: a soft band that breathes, with arrows either way.
+private struct TopStrip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lit = false
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.accentColor.opacity(lit ? 0.42 : 0.26), Color.accentColor.opacity(0.06)],
+                startPoint: .top, endPoint: .bottom)
+            Image(systemName: "arrow.left.and.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { lit = true }
+        }
     }
 }
 

@@ -68,7 +68,14 @@ enum Media {
         return true
     }
 
-    @MainActor private static func spotifyOpen() -> Bool {
+    /// Moves Spotify's song to `seconds`. MediaRemote's seek command, addressed to Spotify; there is no media key to
+    /// fall back on, so a failure is only logged. False when Spotify is not open or MediaRemote is missing.
+    @MainActor @discardableResult static func seek(to seconds: Double) -> Bool {
+        guard spotifyOpen() else { return false }
+        return Remote.seek(to: seconds, in: spotify)
+    }
+
+    @MainActor static func spotifyOpen() -> Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier: spotify).contains { !$0.isTerminated }
     }
 
@@ -210,6 +217,27 @@ enum Media {
             }
             return accepted != 0
         }
+
+        /// MRMediaRemoteCommandSeekToPlaybackPosition, with the position under kMRMediaRemoteOptionPlaybackPosition.
+        static func seek(to seconds: Double, in bundle: String) -> Bool {
+            guard let sendToApp, let key = positionKey else { return false }
+            let options = [key: NSNumber(value: max(seconds, 0))] as CFDictionary
+            let accepted = sendToApp(24, options, localOrigin?(), bundle as CFString, 0, queue) { error, _ in
+                if error != 0 {
+                    mediaLog.error("MediaRemote could not deliver the seek to Spotify (\(error))")
+                }
+            }
+            return accepted != 0
+        }
+
+        /// The option key's own string, read from the framework so a change of spelling cannot break it.
+        private static let positionKey: String? = {
+            guard
+                let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY),
+                let pointer = dlsym(handle, "kMRMediaRemoteOptionPlaybackPosition")
+            else { return nil }
+            return pointer.assumingMemoryBound(to: CFString?.self).pointee as String?
+        }()
 
         /// MediaRemote failed within the last minute.
         static func failedRecently() -> Bool {

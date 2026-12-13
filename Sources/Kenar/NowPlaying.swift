@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import KenarCore
+import Synchronization
 import os
 
 private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
@@ -20,6 +21,23 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
     private var coverOrder: [String] = []
     private var loading: Set<String> = []
     private var observer: (any NSObjectProtocol)?
+    /// A seek Kenar sent, kept a moment to log where Spotify says the song went.
+    private var sentSeek: (target: Double, at: Date)?
+
+    /// The song and where it stands, for the engine's own thread: the top-edge seek starts from it.
+    struct Snapshot: Sendable {
+        var id: String
+        var duration: Double
+        var position: Double
+        /// System uptime of `position`.
+        var stamp: TimeInterval
+        var playing: Bool
+
+        func position(at uptime: TimeInterval) -> Double {
+            min(max(position + (playing ? uptime - stamp : 0), 0), duration)
+        }
+    }
+    nonisolated static let snapshot = Mutex<Snapshot?>(nil)
 
     private struct State: Sendable {
         var id: String
@@ -65,7 +83,22 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
     private func receive(_ state: State) {
         guard state.player != "Stopped", !state.id.isEmpty else {
             current = nil
+            Self.snapshot.withLock { $0 = nil }
             return
+        }
+        let snapshot = state.duration.flatMap { duration in
+            state.position.map { position in
+                Snapshot(
+                    id: state.id, duration: duration, position: position,
+                    stamp: ProcessInfo.processInfo.systemUptime, playing: state.player == "Playing")
+            }
+        }
+        Self.snapshot.withLock { $0 = snapshot }
+        if let sent = sentSeek, Date().timeIntervalSince(sent.at) < 3 {
+            sentSeek = nil
+            let reported = state.position.map { String(format: "%.1f s", $0) } ?? "no position"
+            musicLog.info(
+                "seek: Spotify reports \(reported, privacy: .public), asked \(String(format: "%.1f s", sent.target), privacy: .public)")
         }
         let previous = current
         let recent = lastGesture.flatMap { Date().timeIntervalSince($0.at) < 2 ? $0 : nil }
@@ -98,6 +131,30 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
         )
         onCard?(card)
         if cached == nil { loadCover(for: card.id) }
+    }
+
+    /// The card of the song on show, standing at `position`: the top-edge seek's view while the finger moves.
+    func card(at position: Double) -> TrackCard? {
+        guard var card = current else { return nil }
+        card.position = position
+        card.stamp = Date()
+        card.reason = .changed
+        card.side = nil
+        return card
+    }
+
+    /// Kenar asked Spotify to move to `target`: the song stands there from now on, until Spotify reports.
+    func noteSeek(to target: Double) {
+        sentSeek = (target, Date())
+        if var card = current {
+            card.position = target
+            card.stamp = Date()
+            current = card
+        }
+        Self.snapshot.withLock { snapshot in
+            snapshot?.position = target
+            snapshot?.stamp = ProcessInfo.processInfo.systemUptime
+        }
     }
 
     private func loadCover(for id: String) {

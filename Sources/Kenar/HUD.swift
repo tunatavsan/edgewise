@@ -499,20 +499,22 @@ struct IslandFrame {
 
 /// The value in digits and in words.
 enum HUDReadout {
-    /// Nits in whole tens, as the engine sends them. A reading taken here has to leave the number on show by most
-    /// of a step before the number changes, so it never flickers between two tens.
+    /// Nits in fifties (tens under 100), as the engine sends them. A reading taken here has to leave the number on
+    /// show by most of a step before the number changes, so it never flickers between two steps.
     static func steady(_ raw: Double, shown: Int?) -> Int {
-        if let shown, abs(raw - Double(shown)) < 7.5 { return shown }
-        return Int((raw / 10).rounded() * 10)
+        // The smaller of the two steps: a reading leaving 100 for the tens below must not stay on 100 down to 63.
+        let step = min(NitsReadout.step(at: Double(shown ?? 0)), NitsReadout.step(at: raw))
+        if let shown, abs(raw - Double(shown)) < 0.75 * step { return shown }
+        return Int(NitsReadout.rounded(raw))
     }
 
-    /// The panel's ceiling in the tens the reading is shown in, rounded down: never more than the panel can do.
+    /// The panel's ceiling in the steps the reading is shown in, rounded down: never more than the panel can do.
     static func ceiling(for state: HUDState) -> Int? {
         guard state.boost != nil, let ceiling = state.ceiling else { return nil }
-        return Int((ceiling / 10).rounded(.down) * 10)
+        return Int(NitsReadout.roundedDown(ceiling))
     }
 
-    /// The reading for a brightness state: whole tens, held steady, never past the panel's ceiling.
+    /// The reading for a brightness state: in fifties, held steady, never past the panel's ceiling.
     static func nits(for state: HUDState, shown: Int?) -> Int? {
         guard state.action == .brightness, let raw = state.nits else { return nil }
         let reading = steady(raw, shown: shown)
@@ -1739,6 +1741,27 @@ extension HUDController {
         guard present(at: now, moved: false) else { return }
         startCard(at: now)
         announce(card)
+    }
+
+    /// The top-edge seek: the card of the song on show follows the finger in place, its times and progress line at
+    /// the finger's position, and stays up while the finger moves. The first call brings the card up.
+    func showScrub(_ card: TrackCard) {
+        let now = CACurrentMediaTime()
+        guard up, model.face == .card, let kept = self.card, kept.id == card.id, cardSince != nil else {
+            showCard(card)
+            return
+        }
+        self.card = card
+        readCalm()
+        model.receive(card, replacing: true, time: now, age: 0)
+        // A full hold from the latest move; the end is rescheduled only when it has come noticeably closer.
+        let hold = CardMetrics.hold(for: card.reason)
+        if remaining(at: now) < hold - 0.5 {
+            pauseCard(at: now)
+            cardLeft = hold
+            startCard(at: now)
+        }
+        stage?.run()
     }
 
     /// The card goes on show: its time starts running, and so does its progress if the song plays.

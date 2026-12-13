@@ -23,7 +23,7 @@ import SwiftUI
                 size: MainView.size,
                    to: directory.appendingPathComponent("page-\(page.rawValue).png"))
         }
-        for (name, preview) in [("calibration-step", 1), ("calibration-results", 2)] {
+        for (name, preview) in [("calibration-step", 1), ("calibration-results", 2), ("calibration-top", 3)] {
             SnapshotMode.calibrationPreview = preview
             navigation.page = .calibration
             render(

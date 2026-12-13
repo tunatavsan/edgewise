@@ -292,8 +292,8 @@ final class OutputSmoother: @unchecked Sendable {
 
 /// Reads the trackpad, recognises edge slides and turns them into volume and brightness changes.
 ///
-/// Invariant: the pointer is frozen only while `slide` is set, and both change together under `lock`. The watchdog
-/// also releases a frozen pointer it finds without a slide.
+/// Invariant: the pointer is frozen only while `slide` or `scrub` is set, and they change together under `lock`. The
+/// watchdog also releases a frozen pointer it finds without either.
 final class Engine: @unchecked Sendable {
     static let shared = Engine()
 
@@ -325,6 +325,14 @@ final class Engine: @unchecked Sendable {
         var leadSeconds = 1.0 / 125
         /// The boost when the slide began, so undoing the slide puts it back.
         var boostAtStart: Double?
+        /// Brightness: the stroke started fast and may be a flick, which jumps straight to its stop, so its moves are
+        /// not shown yet (the author, 2026-12-13: nothing in between may show).
+        var hold = FlickHold()
+        var holding: Bool { hold.holding }
+        /// Smoothed finger speed in pad heights per second, for telling a flick at the lift.
+        var fingerSpeed = 0.0
+        /// Brightness: the boost drive when the slide began, put back when a held stroke turns out to be a flick.
+        var driveAtStart: BoostDrive?
     }
 
     private let lock = NSLock()
@@ -332,6 +340,18 @@ final class Engine: @unchecked Sendable {
     private var trackpad: Trackpad?
     private var recognizer = EdgeRecognizer()
     private var swipe = BottomSwipe()
+    private var topSeek = TopSeek()
+    /// The top-edge seek under way: where the song stood when the finger took hold, and where it would go now.
+    private struct Scrub {
+        var start: Double
+        var duration: Double
+        var target: Double
+        /// The ten-second stretch the target is in: crossing into another ticks.
+        var stretch: Int
+    }
+    private var scrub: Scrub?
+    private var seekPending: SeekDisplay?
+    private var seekScheduled = false
     private var bottomTap = BottomTap()
     /// When the last bottom-edge tap lifted (system uptime): macOS may follow it with a click of its own.
     private var tapClickOwed: Double?
@@ -345,23 +365,19 @@ final class Engine: @unchecked Sendable {
     private var listening = true
 
     func setListening(_ value: Bool) { lock.withLock { listening = value } }
+    /// Spotify is open: only then does the top edge seek (a song it reported before quitting is not there to move).
+    private var spotifyRunning = false
+    func setSpotifyRunning(_ value: Bool) { lock.withLock { spotifyRunning = value } }
     /// Fingers on the glass in the newest frame (lifting ones left out).
     private var fingersDown = 0
     /// When the last bottom-edge tap lifted, acted on or not (system uptime): a click let through soon after it is
     /// logged, to tell a missed tap click from a real one.
     private var lastTapAt: Double?
-    /// The last brightness flick: where it sent the level, which way, and when it lifted (frame time, ms). A flick
-    /// that follows it soon goes on from that stop, even while the level is still gliding there.
-    /// `low...high` spans where the level can be on its way to `stop`: where the flick started, where the fast finger
-    /// carried it, and the stop.
-    private var lastFlick: (low: Double, high: Double, stop: Double, direction: Double, time: Double)?
-    /// A brightness slide no longer than this, in pad heights (about 12 mm), lifting while still fast, is a flick.
-    private let flickTravel = 0.16
-    private let flickMilliseconds = 220.0
-    /// A very quick stroke may be longer and still be a flick: the author's quick flicks ran 16-20 mm in 80-96 ms
-    /// (2026-12-13), while deliberate full-range slides take 350 ms or more.
-    private let quickFlickTravel = 0.27
-    private let quickFlickMilliseconds = 120.0
+    /// The last brightness flick: its stop in nits, which way, and when it lifted (frame time, ms). A flick the same
+    /// way soon after goes on from that stop, even while the light is still gliding there.
+    /// `from` and `stop` bound where the light can be on its way: a start outside them (keys moved it) starts afresh.
+    private typealias FlickMemory = (from: Double, stop: Double, direction: Double, time: Double)
+    private var lastFlick: FlickMemory?
     private var settings = Settings()
     private var mode: Mode = .live
     private var slide: Slide?
@@ -390,6 +406,17 @@ final class Engine: @unchecked Sendable {
     private var hudScheduled = false
     /// Called on the main thread with the newest HUD state.
     nonisolated(unsafe) var onHUD: (@MainActor (HUDUpdate) -> Void)?
+    /// The top-edge seek for the screen and for Spotify.
+    nonisolated(unsafe) var onSeek: (@MainActor (SeekDisplay) -> Void)?
+
+    enum SeekDisplay: Sendable, Equatable {
+        /// The finger stands at this position of the song.
+        case scrubbing(Double)
+        /// The finger lifted: go there.
+        case seek(Double)
+        /// Called off: the song stays at this position.
+        case cancelled(Double)
+    }
     /// Sets the XDR boost (0...1, nil drops it) on the main thread.
     nonisolated(unsafe) var onBoost: (@MainActor (Double?) -> Void)?
     /// The finger's side of the boost; it outlives slides, since the boost stays on after the finger lifts.
@@ -431,6 +458,7 @@ final class Engine: @unchecked Sendable {
             trackpad = pad
             recognizer = EdgeRecognizer(thresholds: settings.thresholds, surface: surface)
             swipe = BottomSwipe(thresholds: settings.thresholds, surface: surface)
+            topSeek = TopSeek(thresholds: settings.thresholds, surface: surface)
             bottomTap = BottomTap(thresholds: settings.thresholds, surface: surface)
             status = EngineStatus(
                 running: true, trackpad: pad.record.product.isEmpty ? "Trackpad" : pad.record.product,
@@ -454,6 +482,8 @@ final class Engine: @unchecked Sendable {
                 drive.relax()
                 _ = recognizer.reset()
                 swipe.reset()
+                topSeek.reset()
+                scrub = nil
                 bottomTap.reset()
                 tapClickOwed = nil
                 tapClickPassed = nil
@@ -485,6 +515,9 @@ final class Engine: @unchecked Sendable {
             swipe.maximumContactSize = settings.thresholds.maxContactSize
             bottomTap.keyQuietMilliseconds = settings.thresholds.keyQuietMilliseconds
             bottomTap.maximumContactSize = settings.thresholds.maxContactSize
+            topSeek.startBand = settings.thresholds.topBand
+            topSeek.sideBand = settings.thresholds.band
+            topSeek.maximumContactSize = settings.thresholds.maxContactSize
             // Turning the boost or the sliders off ends a boost that is on.
             var dropBoost = false
             if (!settings.brightnessBoost || !settings.enabled), drive.boost != nil {
@@ -569,42 +602,140 @@ final class Engine: @unchecked Sendable {
         return Double(limit) / 100
     }
 
-    /// Runs under the lock. The stop a short, quick brightness flick sends the level to, or nil when the slide was
-    /// not one. A flick the same way soon after the previous one goes on from that one's stop, so flicks step through
-    /// the stops even while the level is still gliding.
-    private func flickStop(
-        _ current: Slide, after previous: (low: Double, high: Double, stop: Double, direction: Double, time: Double)?,
-        at time: Double
-    ) -> Double? {
-        guard !current.touchedBoost, let first = current.firstMove, current.travel != 0 else { return nil }
-        let millimetres = abs(current.travel) * Surface.macBookPro14.heightMillimetres
+    /// Runs under the lock. The stop in nits a short, quick brightness stroke goes to, or nil when it was not a
+    /// flick. Stops: the minimum, 200, 400 and the top; past the top, when the boost may be used, 800 to 1400 by 200
+    /// and the peak. A flick the same way soon after the last goes on from that one's stop, even while the light is
+    /// still gliding there.
+    private func flickStop(_ current: Slide, after previous: FlickMemory?, at time: Double) -> Double? {
+        guard settings.feel.magnets, let first = current.firstMove, current.travel != 0 else { return nil }
+        let height = Surface.macBookPro14.heightMillimetres
+        let millimetres = abs(current.travel) * height
         let ms = time - first
-        let speed = current.mapper.speed * Surface.macBookPro14.heightMillimetres
-        let detail = "\(Int(millimetres.rounded())) mm in \(Int(ms)) ms, \(Int(speed)) mm/s at lift"
-        let short = abs(current.travel) <= (ms <= quickFlickMilliseconds ? quickFlickTravel : flickTravel)
-        guard ms <= flickMilliseconds, short else {
-            if ms <= 400, abs(current.travel) <= quickFlickTravel * 1.3 {
-                let why = ms > flickMilliseconds ? "slow" : "long"
+        let gap = current.lastMove.map { time - $0 } ?? .infinity
+        let detail = "\(Int(millimetres.rounded())) mm in \(Int(ms)) ms, \(Int(current.fingerSpeed * height)) mm/s at lift"
+        let short = abs(current.travel) <= FlickHold.limit(at: ms)
+        guard ms <= FlickHold.milliseconds, short, gap <= 30, current.fingerSpeed >= BoostDrive.captureSpeed else {
+            if ms <= 400, abs(current.travel) <= FlickHold.quickTravel * 1.3 {
+                let why = ms > FlickHold.milliseconds ? "slow" : !short ? "long" : "stopped before lifting"
                 log.info("brightness flick not taken (\(why, privacy: .public)): \(detail, privacy: .public)")
             }
             return nil
         }
         let direction: Double = current.travel > 0 ? 1 : -1
-        var base = current.mapper.startLevel
-        // Still on the way to the last flick's stop (or there): go on from that stop.
-        if let previous, previous.direction == direction, time - previous.time <= 1500,
-            (previous.low - 0.004...previous.high + 0.004).contains(base)
-        {
-            base = previous.stop
+        var start = current.boostAtStart.map { BoostScale.nits(at: $0, base: topNits) }
+            ?? BrightnessScale.nits(at: current.mapper.startLevel, top: topNits)
+        if let previous, previous.direction == direction, time - previous.time <= 1500 {
+            let tolerance = max(4, start * 0.02)
+            let low = min(previous.from, previous.stop) - tolerance
+            let high = max(previous.from, previous.stop) + tolerance
+            if (low...high).contains(start) { start = previous.stop }
         }
-        guard let stop = current.mapper.flickStop(from: base, towards: direction) else {
-            log.info("brightness flick not taken (stopped or no stop that way): \(detail, privacy: .public)")
+        let floor = BrightnessScale.nits(at: current.mapper.floor, top: topNits)
+        guard
+            let stop = BrightnessFlick.next(
+                from: start, towards: direction, floor: floor, top: topNits, peak: boostAllowed ? BoostScale.peak : nil)
+        else {
+            log.info("brightness flick not taken (no stop that way): \(detail, privacy: .public)")
             return nil
         }
-        let ends = [current.mapper.startLevel, current.mapper.level, stop]
-        lastFlick = (ends.min() ?? stop, ends.max() ?? stop, stop, direction, time)
-        log.info("brightness flick: \(direction > 0 ? "up" : "down", privacy: .public) to \(Int((stop * 1000).rounded()))‰, \(detail, privacy: .public)")
+        lastFlick = (start, stop, direction, time)
+        log.info(
+            "brightness flick: \(Int(start.rounded())) to \(Int(stop.rounded())) nits, \(detail, privacy: .public)")
         return stop
+    }
+
+    /// Runs under the lock after a brightness move. A stroke whose first moves are fast may be a flick, which jumps
+    /// straight to the next stop: until it lifts as one, or outgrows one, its moves change nothing on screen.
+    private func holdingFlick(_ effects: [Effect], delta: Double, previousMove: Double?, at time: Double) -> [Effect] {
+        guard var current = slide else { return effects }
+        let up = settings.edges.inverted ? -delta : delta
+        let dt = previousMove.map { min(max((time - $0) / 1000, 0.002), 0.05) } ?? current.leadSeconds
+        current.fingerSpeed += (1 - exp(-dt / 0.03)) * (abs(up) / dt - current.fingerSpeed)
+        let age = time - (current.firstMove ?? time)
+        let step = current.hold.move(
+            distance: up, seconds: dt, age: age, travel: current.travel, enabled: settings.feel.magnets)
+        slide = current
+        switch step {
+        case .show: return effects
+        case .hold: return []
+        case .release: return catchUp(current)  // too long or too slow for a flick: carry on as a slide
+        }
+    }
+
+    /// Runs under the lock on every frame. A held stroke whose finger stopped sends no moves; once it is past a
+    /// flick's time it can no longer be one, and is shown where it got to.
+    private func releaseOverdueHold(at time: Double) -> [Effect] {
+        guard var current = slide, current.holding, let first = current.firstMove,
+            time - first > FlickHold.milliseconds
+        else { return [] }
+        current.hold.release()
+        slide = current
+        return catchUp(current)
+    }
+
+    /// The state a held stroke reached, shown at once when it turns out not to be a flick.
+    private func catchUp(_ current: Slide) -> [Effect] {
+        guard let target = current.reading.target else { return [] }
+        var effects: [Effect] = [.glide(target, current.mapper.level)]
+        if drive.boost != current.boostAtStart {
+            effects.append(.boost(drive.boost))
+            if settings.feedback.haptics, current.boostAtStart == nil { effects.append(.haptic(.limit)) }
+        }
+        effects.append(.hud(.show(brightnessState(level: current.mapper.level))))
+        return effects
+    }
+
+    /// Runs under the lock when a brightness slide lifts. A flick goes straight to its stop; a stroke held as a
+    /// possible flick shows where it got to; a finger still gliding towards a detent lands on it; the boost keeps
+    /// its place and an unfinished pull springs back.
+    private func endBrightness(_ current: Slide, after previous: FlickMemory?, at time: Double) -> [Effect] {
+        let hide = Effect.hud(.hide(immediately: false))
+        guard let target = current.reading.target else {
+            drive.relax()
+            return [hide]
+        }
+        let haptics = settings.feedback.haptics
+        if let stop = flickStop(current, after: previous, at: time) {
+            // What a held stroke did to the boost was never shown: start again from the slide's beginning.
+            if current.holding, let start = current.driveAtStart { drive = start }
+            drive.relax()
+            var effects: [Effect] = []
+            let level: Double
+            if stop > topNits * 1.001 {
+                let entering = drive.boost == nil
+                drive.set(boost: BoostScale.fraction(forNits: stop, base: topNits) ?? 1)
+                level = 1
+                effects += [.glide(target, level), .settle(target), .boost(drive.boost)]
+                if haptics { effects.append(.haptic(entering ? .limit : .mark)) }
+            } else {
+                let leaving = drive.boost != nil
+                if leaving { drive.drop() }
+                level = stop >= topNits * 0.999
+                    ? 1 : min(max(BrightnessScale.level(forNits: stop, top: topNits), current.mapper.floor), 1)
+                effects += [.glide(target, level), .settle(target)]
+                if leaving { effects.append(.boost(nil)) }
+                if haptics { effects.append(.haptic(.mark)) }
+            }
+            var state = brightnessState(level: level)
+            state.nits = stop
+            return effects + [.hud(.show(state)), hide]
+        }
+        var effects: [Effect] = current.holding ? catchUp(current) : []
+        // A finger still gliding towards a detent as it lifts lands on it.
+        if drive.boost == nil, drive.pull == 0, let last = current.lastMove, time - last <= 30,
+            let point = current.mapper.landing()
+        {
+            effects += [.glide(target, point), .hud(.show(brightnessState(level: point)))]
+            if haptics { effects.append(.haptic(.mark)) }
+        }
+        effects.append(.settle(target))
+        if drive.pull > 0 || drive.boost != nil {
+            // An unfinished pull springs back; a boost shows its final level once more before the HUD goes.
+            drive.relax()
+            effects.append(.hud(.show(brightnessState(level: current.mapper.level))))
+        }
+        effects.append(hide)
+        return effects
     }
 
     /// Brightness detents as levels for the current top-of-range luminance.
@@ -664,10 +795,14 @@ final class Engine: @unchecked Sendable {
     private func endSlide() -> Bool {
         let wasActive = slide != nil || peeking != nil
         lastFlick = nil
+        // A held stroke showed nothing: the boost is where it was when the slide began.
+        if let current = slide, current.holding, let start = current.driveAtStart { drive = start }
         if let target = slide?.reading.target { smoother.end(target) }
         _ = recognizer.reset()
         slide = nil
         peeking = nil
+        topSeek.reset()
+        scrub = nil
         drive.relax()
         Pointer.release()
         return wasActive
@@ -720,16 +855,21 @@ final class Engine: @unchecked Sendable {
             buttonDown: CGEventSource.buttonState(.hidSystemState, button: .left),
             sinceKeyPress: CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) * 1000)
 
-        let (events, swiped, tapped) = lock.withLock { () -> ([EdgeEvent], SwipeVerdict?, TapVerdict?) in
+        var overdue: [Effect] = []
+        let (events, swiped, tapped, seeking) = lock.withLock {
+            () -> ([EdgeEvent], SwipeVerdict?, TapVerdict?, [SeekEvent]) in
             switch mode {
             case .paused:
-                return ([], nil, nil)
+                return ([], nil, nil, [])
             case .recording:
                 if recorded.count < 200_000 { recorded.append(frame) }
-                return ([], nil, nil)
+                return ([], nil, nil, [])
             case .live:
-                guard settings.enabled else { return ([], nil, nil) }
+                guard settings.enabled else { return ([], nil, nil, []) }
                 let events = recognizer.feed(frame)
+                overdue = releaseOverdueHold(at: frame.time)
+                // Fed every frame, like the bottom swipe, so it always knows which touches are new.
+                let seeking = topSeek.feed(frame, sliding: recognizer.isActive || slide != nil)
                 // Fed every frame so it always knows which touches are new; the setting only decides what is sent.
                 let swiped = swipe.feed(frame, sliding: recognizer.isActive || slide != nil)
                 let tapped = settings.swipe.taps ? bottomTap.feed(frame, sliding: recognizer.isActive || slide != nil) : nil
@@ -749,11 +889,13 @@ final class Engine: @unchecked Sendable {
                         TouchRecord(verdict: verdict, action: settings.edges.action(for: verdict.edge))
                     })
                 }
-                return (events, swiped, tapped)
+                return (events, swiped, tapped, seeking)
             }
         }
         if let swiped { take(swiped) }
         if let tapped { take(tapped) }
+        for event in seeking { take(event) }
+        if !overdue.isEmpty { perform(overdue) }
         guard !events.isEmpty else { return }
 
         var effects: [Effect] = []
@@ -829,6 +971,7 @@ final class Engine: @unchecked Sendable {
         slide?.leadSeconds = min(max(recognizer.activationLead / 1000, 1.0 / 125), 1)
         peeking = nil
         drive.relax()
+        if action == .brightness { slide?.driveAtStart = drive }
         Pointer.freeze(returningTo: anchor(for: recognizer.activeID, within: 3, why: "slide"))
         var effects: [Effect] = []
         if let target = reading.target {
@@ -840,6 +983,96 @@ final class Engine: @unchecked Sendable {
             action: action, level: reading.level, muted: reading.muted, available: reading.target != nil)
         if action == .brightness, drive.boost != nil { state = brightnessState(level: reading.level) }
         effects.append(.hud(.show(state)))
+        return effects
+    }
+
+    /// Runs under the lock: one move of the running slide, its effects not yet held back for a possible flick.
+    private func moveSlide(_ delta: Double, at time: Double) -> [Effect] {
+        var delta = delta
+        guard var current = slide, let target = current.reading.target else { return [] }
+        var effects: [Effect] = []
+        let up = settings.edges.inverted ? -delta : delta
+        if current.firstMove == nil { current.firstMove = time }
+        current.travel += up
+        let moveSeconds = current.lastMove.map { min(max((time - $0) / 1000, 0.002), 0.05) } ?? current.leadSeconds
+        // Past 100 % volume the finger pulls against an elastic limit; it springs back and never goes further.
+        if current.action == .volume,
+            current.pull > 0 || (current.mapper.level >= current.mapper.ceiling - 0.001 && up > 0)
+        {
+            let speed = abs(up) / moveSeconds
+            let next = current.pull
+                + (up > 0 ? up * BoostDrive.resistance(speed: speed, limit: BoostDrive.pullSpeed, floor: 0.15) : up)
+            current.pull = max(next, 0)
+            if next >= 0 {
+                current.lastMove = time
+                slide = current
+                var state = HUDState(action: .volume, level: current.mapper.level)
+                // A headphone limit gives a little, like the brightness wall; the top of the range gives fully.
+                let scale = current.mapper.ceiling < 1 ? BoostDrive.unarmedStretch : 1
+                state.stretch = BoostDrive.elastic(current.pull) * scale
+                state.cap = current.mapper.ceiling < 1 ? current.mapper.ceiling : nil
+                return [.hud(.show(state))]
+            }
+            delta = settings.edges.inverted ? -next : next
+        }
+        // Past the top of the brightness range the finger pulls into the boost instead of the normal level.
+        if current.action == .brightness, boostAllowed,
+            drive.claims(up: up, levelAtTop: current.mapper.level >= 0.999)
+        {
+            current.touchedBoost = true
+            let haptic = settings.feedback.haptics
+            switch drive.push(up, dt: moveSeconds) {
+            case .stretching(let crossedHalf):
+                if haptic, crossedHalf { effects.append(.haptic(.detent)) }
+            case .snapped:
+                current.snapped = true
+                effects.append(.boost(drive.boost))
+                if haptic { effects.append(.haptic(.limit)) }
+            case .boosting:
+                effects.append(.boost(drive.boost))
+            case .caught:
+                effects.append(.boost(drive.boost))
+                if haptic { effects.append(.haptic(.mark)) }
+            case .holding:
+                break
+            case .reachedPeak:
+                effects.append(.boost(1))
+                if haptic { effects.append(.haptic(.limit)) }
+            case .released(let rest, let droppedBoost):
+                if droppedBoost {
+                    effects.append(.boost(nil))
+                    if haptic { effects.append(.haptic(.mark)) }
+                }
+                delta = settings.edges.inverted ? -rest : rest
+            }
+            effects.append(.hud(.show(brightnessState(level: current.mapper.level))))
+            guard delta != 0, drive.boost == nil, drive.pull == 0 else {
+                current.lastMove = time
+                slide = current
+                return effects
+            }
+        }
+        let before = current.mapper.level
+        let dt = current.lastMove.map { min(max((time - $0) / 1000, 0.002), 0.05) } ?? current.leadSeconds
+        current.lastMove = time
+        let tick = current.mapper.apply(delta, dt: dt)
+        slide = current
+        let level = current.mapper.level
+        guard level != before else { return effects }
+        var volumeState = HUDState(action: current.action, level: level, muted: level < 0.001)
+        volumeState.cap = current.mapper.ceiling < 1 ? current.mapper.ceiling : nil
+        // The HUD shows where the finger is going; the output glides there.
+        effects += [
+            .glide(target, level),
+            .hud(.show(current.action == .brightness ? brightnessState(level: level) : volumeState)),
+        ]
+        if settings.feedback.haptics, let tick {
+            switch tick {
+            case .limit: effects.append(.haptic(.limit))
+            case .mark: effects.append(.haptic(.mark))
+            case .detent: effects.append(.haptic(.detent))
+            }
+        }
         return effects
     }
 
@@ -855,92 +1088,11 @@ final class Engine: @unchecked Sendable {
             peeking = nil
             return [.hud(.hide(immediately: false))]
 
-        case .moved(_, var delta):
-            guard var current = slide, let target = current.reading.target else { return [] }
-            var effects: [Effect] = []
-            let up = settings.edges.inverted ? -delta : delta
-            if current.firstMove == nil { current.firstMove = time }
-            current.travel += up
-            let moveSeconds = current.lastMove.map { min(max((time - $0) / 1000, 0.002), 0.05) } ?? current.leadSeconds
-            // Past 100 % volume the finger pulls against an elastic limit; it springs back and never goes further.
-            if current.action == .volume,
-                current.pull > 0 || (current.mapper.level >= current.mapper.ceiling - 0.001 && up > 0)
-            {
-                let speed = abs(up) / moveSeconds
-                let next = current.pull
-                    + (up > 0 ? up * BoostDrive.resistance(speed: speed, limit: BoostDrive.pullSpeed, floor: 0.15) : up)
-                current.pull = max(next, 0)
-                if next >= 0 {
-                    current.lastMove = time
-                    slide = current
-                    var state = HUDState(action: .volume, level: current.mapper.level)
-                    // A headphone limit gives a little, like the brightness wall; the top of the range gives fully.
-                    let scale = current.mapper.ceiling < 1 ? BoostDrive.unarmedStretch : 1
-                    state.stretch = BoostDrive.elastic(current.pull) * scale
-                    state.cap = current.mapper.ceiling < 1 ? current.mapper.ceiling : nil
-                    return [.hud(.show(state))]
-                }
-                delta = settings.edges.inverted ? -next : next
-            }
-            // Past the top of the brightness range the finger pulls into the boost instead of the normal level.
-            if current.action == .brightness, boostAllowed,
-                drive.claims(up: up, levelAtTop: current.mapper.level >= 0.999)
-            {
-                current.touchedBoost = true
-                let haptic = settings.feedback.haptics
-                switch drive.push(up, dt: moveSeconds) {
-                case .stretching(let crossedHalf):
-                    if haptic, crossedHalf { effects.append(.haptic(.detent)) }
-                case .snapped:
-                    current.snapped = true
-                    effects.append(.boost(drive.boost))
-                    if haptic { effects.append(.haptic(.limit)) }
-                case .boosting:
-                    effects.append(.boost(drive.boost))
-                case .caught:
-                    effects.append(.boost(drive.boost))
-                    if haptic { effects.append(.haptic(.mark)) }
-                case .holding:
-                    break
-                case .reachedPeak:
-                    effects.append(.boost(1))
-                    if haptic { effects.append(.haptic(.limit)) }
-                case .released(let rest, let droppedBoost):
-                    if droppedBoost {
-                        effects.append(.boost(nil))
-                        if haptic { effects.append(.haptic(.mark)) }
-                    }
-                    delta = settings.edges.inverted ? -rest : rest
-                }
-                effects.append(.hud(.show(brightnessState(level: current.mapper.level))))
-                guard delta != 0, drive.boost == nil, drive.pull == 0 else {
-                    current.lastMove = time
-                    slide = current
-                    return effects
-                }
-            }
-            let before = current.mapper.level
-            let dt = current.lastMove.map { min(max((time - $0) / 1000, 0.002), 0.05) } ?? current.leadSeconds
-            current.lastMove = time
-            let tick = current.mapper.apply(delta, dt: dt)
-            slide = current
-            let level = current.mapper.level
-            guard level != before else { return effects }
-            var volumeState = HUDState(action: current.action, level: level, muted: level < 0.001)
-            volumeState.cap = current.mapper.ceiling < 1 ? current.mapper.ceiling : nil
-            // The HUD shows where the finger is going; the output glides there.
-            effects += [
-                .glide(target, level),
-                .hud(.show(current.action == .brightness ? brightnessState(level: level) : volumeState)),
-            ]
-            if settings.feedback.haptics, let tick {
-                switch tick {
-                case .limit: effects.append(.haptic(.limit))
-                case .mark: effects.append(.haptic(.mark))
-                case .detent: effects.append(.haptic(.detent))
-                }
-            }
-            return effects
+        case .moved(_, let delta):
+            let previousMove = slide?.lastMove
+            let effects = moveSlide(delta, at: time)
+            guard slide?.action == .brightness else { return effects }
+            return holdingFlick(effects, delta: delta, previousMove: previousMove, at: time)
 
         case .ended:
             guard let current = slide else { return [] }
@@ -954,28 +1106,15 @@ final class Engine: @unchecked Sendable {
                 let gap = current.lastMove.map { Int(time - $0) } ?? -1
                 let ms = current.firstMove.map { Int(time - $0) } ?? -1
                 let mm = abs(current.travel) * Surface.macBookPro14.heightMillimetres
-                let speed = current.mapper.speed * Surface.macBookPro14.heightMillimetres
+                let speed = current.fingerSpeed * Surface.macBookPro14.heightMillimetres
                 let line = String(
-                    format: "brightness slide ended: %.1f mm in %d ms, %.0f mm/s, last move %d ms ago, pull %.3f, boost %@, touched boost %@",
-                    mm, ms, speed, gap, drive.pull, drive.boost == nil ? "off" : "on", current.touchedBoost ? "yes" : "no")
+                    format: "brightness slide ended: %.1f mm in %d ms, %.0f mm/s, last move %d ms ago, pull %.3f, boost %@, touched boost %@, held %@",
+                    mm, ms, speed, gap, drive.pull, drive.boost == nil ? "off" : "on", current.touchedBoost ? "yes" : "no",
+                    current.holding ? "yes" : "no")
                 log.info("\(line, privacy: .public)")
             }
-            // A short, quick flick moves one stop from where the slide (or the flick before it) started; a finger
-            // still gliding towards a detent as it lifts lands on it.
-            if current.action == .brightness, drive.boost == nil, drive.pull == 0,
-                let last = current.lastMove, time - last <= 30,
-                let target = current.reading.target,
-                let point = flickStop(current, after: previousFlick, at: time) ?? current.mapper.landing()
-            {
-                effects.insert(.glide(target, point), at: 0)
-                effects.insert(.hud(.show(brightnessState(level: point))), at: effects.count - 1)
-                if settings.feedback.haptics { effects.insert(.haptic(.mark), at: 0) }
-            }
-            if current.action == .brightness, drive.pull > 0 || drive.boost != nil {
-                // An unfinished pull springs back; a boost shows its final level once more before the HUD goes.
-                drive.relax()
-                effects.insert(.hud(.show(brightnessState(level: current.mapper.level))), at: effects.count - 1)
-            } else if current.action == .volume, current.pull > 0 {
+            if current.action == .brightness { return endBrightness(current, after: previousFlick, at: time) }
+            if current.action == .volume, current.pull > 0 {
                 effects.insert(
                     .hud(.show(HUDState(action: .volume, level: current.mapper.level))), at: effects.count - 1)
             }
@@ -986,6 +1125,7 @@ final class Engine: @unchecked Sendable {
             slide = nil
             lastFlick = nil
             Pointer.release()
+            if current.holding, let start = current.driveAtStart { drive = start }
             drive.relax()
             var effects: [Effect] = [.hud(.hide(immediately: true))]
             // Undoing the slide puts the boost back as it was: dropped if it snapped in, back on (and back in place)
@@ -1063,6 +1203,107 @@ final class Engine: @unchecked Sendable {
     }
 
     /// A tap on the bottom edge lifted: previous, play or pause, next.
+    /// The top-edge seek: the pointer holds still while the finger moves through the song, the card follows it, and
+    /// lifting sends Spotify there.
+    private func take(_ event: SeekEvent) {
+        switch event {
+        case .began:
+            let started = lock.withLock { () -> Scrub? in
+                guard mode == .live, settings.enabled, settings.swipe.seek, spotifyRunning, slide == nil, scrub == nil
+                else {
+                    topSeek.abandon()
+                    return nil
+                }
+                guard let song = NowPlaying.snapshot.withLock({ $0 }), song.duration > 1 else {
+                    topSeek.abandon()
+                    log.info("top seek: no song known from Spotify yet")
+                    return nil
+                }
+                let start = song.position(at: ProcessInfo.processInfo.systemUptime)
+                let started = Scrub(start: start, duration: song.duration, target: start, stretch: Int(start / 10))
+                scrub = started
+                Pointer.freeze(returningTo: anchor(for: topSeek.activeID, within: 3, why: "seek"))
+                return started
+            }
+            guard let started else { return }
+            if lock.withLock({ settings.feedback.haptics }) { perform([.haptic(.start)]) }
+            publishSeek(.scrubbing(started.start))
+        case .moved(let millimetres):
+            let (target, cue) = lock.withLock { () -> (Double?, Haptics.Cue?) in
+                guard var current = scrub else { return (nil, nil) }
+                let end = max(current.duration - 1, 0)
+                let target = min(
+                    max(current.start + TopSeek.seconds(forMillimetres: millimetres, duration: current.duration), 0),
+                    end)
+                let stretch = Int(target / 10)
+                var cue: Haptics.Cue?
+                if stretch != current.stretch || (target != current.target && (target == 0 || target == end)) {
+                    cue = target == 0 || target == end ? .limit : .detent
+                }
+                current.stretch = stretch
+                current.target = target
+                scrub = current
+                return (target, settings.feedback.haptics ? cue : nil)
+            }
+            guard let target else { return }
+            if let cue { perform([.haptic(cue)]) }
+            publishSeek(.scrubbing(target))
+        case .ended(let millimetres):
+            let finished = lock.withLock { () -> Scrub? in
+                guard let current = scrub else { return nil }
+                scrub = nil
+                Pointer.release()
+                return current
+            }
+            guard let finished else { return }
+            log.info(
+                "top seek: \(String(format: "%.1f s to %.1f s, %.0f mm", finished.start, finished.target, millimetres), privacy: .public)"
+            )
+            publishSeek(.seek(finished.target))
+        case .cancelled:
+            let dropped = lock.withLock { () -> Scrub? in
+                let current = scrub
+                scrub = nil
+                if current != nil { Pointer.release() }
+                return current
+            }
+            guard let dropped else { return }
+            log.info("top seek called off, the song stays at \(String(format: "%.1f s", dropped.start), privacy: .public)")
+            publishSeek(.cancelled(dropped.start))
+        case .passed(let rejection, let millimetres, let landed):
+            log.info(
+                "top seek not taken (\(rejection.rawValue, privacy: .public)): \(String(format: "%.0f mm sideways, landed %.1f mm from the top", millimetres, landed), privacy: .public)"
+            )
+        }
+    }
+
+    /// Hands the newest seek view to the main thread, at most one hop at a time: frames come faster than the screen.
+    private func publishSeek(_ display: SeekDisplay) {
+        let schedule = lock.withLock { () -> Bool in
+            // The newest position replaces an older one; it never overwrites a lift or a cancel still on its way.
+            switch (display, seekPending) {
+            case (.scrubbing, .seek?), (.scrubbing, .cancelled?): break
+            default: seekPending = display
+            }
+            guard !seekScheduled else { return false }
+            seekScheduled = true
+            return true
+        }
+        guard schedule else { return }
+        DispatchQueue.main.async {
+            let display = self.lock.withLock { () -> SeekDisplay? in
+                defer {
+                    self.seekPending = nil
+                    self.seekScheduled = false
+                }
+                return self.seekPending
+            }
+            MainActor.assumeIsolated {
+                if let display { self.onSeek?(display) }
+            }
+        }
+    }
+
     private func take(_ verdict: TapVerdict) {
         let (command, spotifyDirect) = lock.withLock {
             (settings.swipe.command(for: verdict.zone), settings.swipe.spotifyDirect)
@@ -1203,7 +1444,15 @@ final class Engine: @unchecked Sendable {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let hadSlide = self.lock.withLock { () -> Bool in
-                if self.slide == nil, Pointer.isFrozen { Pointer.release() }
+                if self.slide == nil, self.scrub == nil, Pointer.isFrozen { Pointer.release() }
+                if self.scrub != nil, DispatchTime.now().uptimeNanoseconds &- self.lastFrame > 300_000_000 {
+                    // Frames stopped mid-seek: called off, the song stays where it was.
+                    let start = self.scrub?.start ?? 0
+                    self.scrub = nil
+                    self.topSeek.reset()
+                    Pointer.release()
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self.onSeek?(.cancelled(start)) } }
+                }
                 let stale = DispatchTime.now().uptimeNanoseconds &- self.lastFrame > 300_000_000
                 guard stale, self.slide != nil || !self.recognizer.isIdle else { return false }
                 if self.slide != nil { log.notice("watchdog ended a slide without frames") }

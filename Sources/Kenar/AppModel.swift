@@ -14,7 +14,11 @@ import ServiceManagement
             hud.hideDelay = settings.appearance.hideDelay
             hud.position = settings.appearance.position
             hud.glass = settings.appearance.glass
-            if settings.appearance.showSongCard { NowPlaying.shared.start() } else { NowPlaying.shared.stop() }
+            if settings.appearance.showSongCard || settings.swipe.seek {
+                NowPlaying.shared.start()
+            } else {
+                NowPlaying.shared.stop()
+            }
             mediaKeys?.apply(
                 settings.keys, minimumBrightness: settings.minimumBrightness,
                 headphoneLimit: settings.feel.headphoneLimit)
@@ -72,13 +76,31 @@ import ServiceManagement
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.engine.setListening(Media.hasListener(spotifyDirect: self.settings.swipe.spotifyDirect))
+                self.engine.setSpotifyRunning(Media.spotifyOpen())
             }
         }
+        engine.setSpotifyRunning(Media.spotifyOpen())
         NowPlaying.shared.onCard = { [weak self] card in
             guard let self, settings.appearance.showSongCard else { return }
             hud.showCard(card)
         }
-        if settings.appearance.showSongCard { NowPlaying.shared.start() }
+        if settings.appearance.showSongCard || settings.swipe.seek { NowPlaying.shared.start() }
+        engine.onSeek = { [weak self] display in
+            guard let self else { return }
+            let position: Double
+            switch display {
+            case .scrubbing(let target):
+                position = target
+            case .seek(let target):
+                Media.seek(to: target)
+                NowPlaying.shared.noteSeek(to: target)
+                position = target
+            case .cancelled(let start):
+                position =
+                    NowPlaying.snapshot.withLock { $0 }?.position(at: ProcessInfo.processInfo.systemUptime) ?? start
+            }
+            if let card = NowPlaying.shared.card(at: position) { hud.showScrub(card) }
+        }
         keys.apply(
             settings.keys, minimumBrightness: settings.minimumBrightness, headphoneLimit: settings.feel.headphoneLimit)
         engine.onHUD = { [weak self] update in

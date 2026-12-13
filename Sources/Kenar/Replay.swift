@@ -46,6 +46,28 @@ enum Replay {
         return (fired, judged)
     }
 
+    /// Top-edge seeks the seek rule starts. No recorded step asks for one, so every start is a false one.
+    static func seeks(_ frames: [Frame], surface: Surface, band: Double? = nil)
+        -> (started: Int, applied: Int, passed: Int)
+    {
+        var thresholds = GestureThresholds()
+        if let band { thresholds.topBand = band }
+        var recognizer = EdgeRecognizer(thresholds: GestureThresholds(), surface: surface)
+        var seek = TopSeek(thresholds: thresholds, surface: surface)
+        var started = 0
+        var applied = 0
+        var passed = 0
+        for frame in frames {
+            _ = recognizer.feed(frame)
+            for event in seek.feed(frame, sliding: recognizer.isActive) {
+                if event == .began { started += 1 }
+                if case .ended = event { applied += 1 }
+                if case .passed = event { passed += 1 }
+            }
+        }
+        return (started, applied, passed)
+    }
+
     static func run(_ path: String) {
         guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
             print("cannot read \(path)")
@@ -75,10 +97,19 @@ enum Replay {
         var total: [CalibrationRecording] = []
         var peekTotals: [String: Int] = [:]
         var flickTotals = (fired: 0, judged: 0)
+        var seekTotals = (started: 0, passed: 0)
         for frames in byStep.values {
             let counted = flicks(frames, surface: surface)
             flickTotals = (flickTotals.fired + counted.fired, flickTotals.judged + counted.judged)
+            let seeking = seeks(frames, surface: surface)
+            seekTotals = (seekTotals.started + seeking.started, seekTotals.passed + seeking.passed)
         }
+        // Seeks that would have been applied at a few strip widths: none of these steps is a seek, so any is false.
+        let widths = [0.075, 0.10, 0.13, 0.16, 0.20].map { band -> String in
+            let applied = byStep.values.reduce(0) { $0 + seeks($1, surface: surface, band: band).applied }
+            return "\(String(format: "%.1f", band * surface.heightMillimetres)) mm \(applied)"
+        }
+        print("top seeks applied by strip width (all false here): \(widths.joined(separator: " · "))")
         for (name, frames) in byStep.sorted(by: { $0.key < $1.key }) {
             guard let task = tasks[name] else { continue }
             let recording = CalibrationRecording(task: task, frames: frames)
@@ -96,5 +127,6 @@ enum Replay {
         print("level shown at rest: on hold steps \(peekTotals["wanted"] ?? 0), on taps, clicks, drags, typing, "
             + "scrolls \(peekTotals["unwanted"] ?? 0), before slides \(peekTotals["slide"] ?? 0)")
         print("bottom flicks fired \(flickTotals.fired) (all false here), sideways bottom touches judged \(flickTotals.judged)")
+        print("top seeks started \(seekTotals.started) (all false here), sideways top touches turned away \(seekTotals.passed)")
     }
 }

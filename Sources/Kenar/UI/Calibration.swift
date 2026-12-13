@@ -27,6 +27,10 @@ struct CalibrationStep: Identifiable {
             instruction: "Make short, careful moves on either edge, only a few millimetres each, as if nudging the level by a step.",
             symbol: "dial.low", target: 6, focus: nil),
         CalibrationStep(
+            task: .seekTop, title: "Slide along the top edge",
+            instruction: "Put one finger on the top edge of the trackpad, the one nearest the keyboard, and slide it sideways, the way you would move through a song. Lift between slides.",
+            symbol: "arrow.left.and.right", target: 8, focus: nil),
+        CalibrationStep(
             task: .tap, title: "Tap anywhere",
             instruction: "Tap the trackpad lightly, including near the edges. These must never change anything.",
             symbol: "hand.tap", target: 8, focus: nil),
@@ -129,6 +133,11 @@ struct CalibrationStep: Identifiable {
         advance()
     }
 
+    /// Opens step `index` directly, for the off-screen snapshot.
+    func preview(_ index: Int) {
+        go(to: index)
+    }
+
     private func go(to index: Int) {
         phase = .step(index)
         count = 0
@@ -218,6 +227,7 @@ struct CalibrationStep: Identifiable {
         case .slideRight: return first.x > 0.88 && vertical >= 8 && fingers == 1
         case .slideLeft: return first.x < 0.12 && vertical >= 8 && fingers == 1
         case .fine: return onEdge && vertical >= 1 && fingers == 1
+        case .seekTop: return 1 - first.y <= 0.3 && horizontal >= 8 && fingers == 1 && !clicked
         case .tap: return duration < 350 && !clicked
         case .click: return clicked
         case .drag: return clicked && max(vertical, horizontal) >= 10
@@ -255,6 +265,10 @@ struct CalibrationPage: View {
         let engine = model.engine
         let calibration = CalibrationModel(engine: engine) { engine.currentStatus.surface ?? .macBookPro14 }
         if SnapshotMode.calibrationPreview == 1 { calibration.begin() }
+        if SnapshotMode.calibrationPreview == 3 {
+            calibration.begin()
+            calibration.preview(CalibrationStep.all.firstIndex { $0.task == .seekTop } ?? 0)
+        }
         if SnapshotMode.calibrationPreview == 2 {
             let empty = CalibrationStep.all.map { CalibrationRecording(task: $0.task, frames: [], keyPresses: []) }
             calibration.phase = .results(CalibrationAnalysis.analyse(empty, surface: .macBookPro14))
@@ -280,11 +294,11 @@ struct CalibrationPage: View {
         return "Calibration"
     }
 
-    private func slab(focus: KenarCore.Edge?, ghost: KenarCore.Edge?, pulse: Int = 0) -> some View {
+    private func slab(focus: KenarCore.Edge?, ghost: KenarCore.Edge?, top: Bool = false, pulse: Int = 0) -> some View {
         TrackpadSlab(
             engine: model.engine, surface: surface, band: model.settings.thresholds.band,
             left: model.settings.edges.left, right: model.settings.edges.right, focus: focus, ghost: ghost,
-            pulse: pulse)
+            topStrip: top ? 0.14 : nil, pulse: pulse)
     }
 
     // MARK: Intro
@@ -295,7 +309,9 @@ struct CalibrationPage: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Two minutes of ordinary touches teach Kenar the difference between a slide and everything else your hands do.")
                         .font(Typo.row).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    IntroPoint(symbol: "list.number", text: "Eight short steps: slides, taps, clicks, drags, typing and scrolling.")
+                    IntroPoint(
+                        symbol: "list.number",
+                        text: "Nine short steps: edge slides, seeking along the top, taps, clicks, drags, typing and scrolling.")
                     IntroPoint(symbol: "forward.fill", text: "Each step moves on by itself when it has enough touches.")
                     IntroPoint(symbol: "checkmark.shield", text: "Nothing changes until you accept the result.")
                     if let date = model.settings.calibratedAt {
@@ -344,6 +360,7 @@ struct CalibrationPage: View {
         case .slideRight: "Right"
         case .slideLeft: "Left"
         case .fine: "Small"
+        case .seekTop: "Top"
         case .tap: "Tap"
         case .click: "Click"
         case .drag: "Drag"
@@ -370,7 +387,7 @@ struct CalibrationPage: View {
             // One slab for every step: only the emphasised band changes, so nothing is rebuilt between steps.
             slab(
                 focus: step.focus, ghost: slideStep && calibration.count == 0 ? step.focus : nil,
-                pulse: typing ? 0 : calibration.count
+                top: step.task == .seekTop, pulse: typing ? 0 : calibration.count
             )
             .frame(maxHeight: typing ? 150 : 250)
             .frame(maxWidth: .infinity)
@@ -457,6 +474,21 @@ struct CalibrationPage: View {
                         calibrated: rate(score.falseStarts, score.others), standardText: "\(standard.falseStarts) / \(standard.others)",
                         calibratedText: "\(score.falseStarts) / \(score.others)")
                 }
+                if let seeks = result.seekScore, let plain = result.defaultSeekScore {
+                    Plate {
+                        CompareRow(
+                            title: "Seeks along the top recognised", standard: rate(plain.slidesCaught, plain.slides),
+                            calibrated: rate(seeks.slidesCaught, seeks.slides),
+                            standardText: "\(plain.slidesCaught) / \(plain.slides)",
+                            calibratedText: "\(seeks.slidesCaught) / \(seeks.slides)")
+                        PlateDivider()
+                        CompareRow(
+                            title: "Other touches that would seek", standard: rate(plain.falseStarts, plain.others),
+                            calibrated: rate(seeks.falseStarts, seeks.others),
+                            standardText: "\(plain.falseStarts) / \(plain.others)",
+                            calibratedText: "\(seeks.falseStarts) / \(seeks.others)")
+                    }
+                }
                 Plate {
                     DisclosureGroup("Details") {
                         VStack(alignment: .leading, spacing: 8) {
@@ -466,6 +498,15 @@ struct CalibrationPage: View {
                                 "Contacts treated as a palm above",
                                 String(format: "%.2f  (now %.2f)", result.thresholds.maxContactSize, current.maxContactSize))
                             if let gap = result.typingGap { detail("Longest pause between keys while typing", "\(Int(gap)) ms") }
+                            if let landing = result.topLanding {
+                                detail("Your seeks landed within", String(format: "%.1f mm of the top", landing))
+                            }
+                            detail(
+                                "Seeks start within",
+                                String(
+                                    format: "%.1f mm of the top  (now %.1f mm)",
+                                    result.thresholds.topBand * surface.heightMillimetres,
+                                    current.topBand * surface.heightMillimetres))
                             detail(
                                 "Slides wait after the last key press",
                                 "\(Int(result.thresholds.keyQuietMilliseconds)) ms  (now \(Int(current.keyQuietMilliseconds)) ms)")

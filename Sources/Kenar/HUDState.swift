@@ -56,8 +56,8 @@ extension HUDState {
         guard state.nits == nil else { return state }
         var nits = boost.flatMap { Boost.shared.nits(at: $0) } ?? Brightness.recentWhiteNits()
         if let limit = state.ceiling, let shown = nits { nits = min(shown, limit) }
-        // Whole tens: the reading never rests on 599 or 456.
-        state.nits = nits.map { ($0 / 10).rounded() * 10 }
+        // Fifties (tens under 100): the reading never rests on 599 or 456.
+        state.nits = nits.map { NitsReadout.rounded($0) }
         return state
     }
 }

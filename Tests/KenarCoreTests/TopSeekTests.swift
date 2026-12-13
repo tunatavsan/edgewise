@@ -1,0 +1,171 @@
+import Testing
+
+@testable import KenarCore
+
+private let width = Surface.macBookPro14.widthMillimetres
+private let height = Surface.macBookPro14.heightMillimetres
+
+/// One finger from `from` to `to` (x, y in 0...1, y up) over `steps` frames 8 ms apart, then lifted.
+private func stroke(
+    from: (Double, Double), to: (Double, Double), steps: Int = 30, start: Double = 0, sinceKeyPress: Double = 5000,
+    size: Double = 0.6
+) -> [Frame] {
+    var frames = (0...steps).map { index -> Frame in
+        let t = Double(index) / Double(steps)
+        return Frame(
+            time: start + Double(index) * 8,
+            contacts: [Contact(id: 1, x: from.0 + (to.0 - from.0) * t, y: from.1 + (to.1 - from.1) * t, size: size)],
+            sinceKeyPress: sinceKeyPress + Double(index) * 8)
+    }
+    frames.append(Frame(time: start + Double(steps + 1) * 8, contacts: []))
+    return frames
+}
+
+private func run(_ frames: [Frame], sliding: Bool = false) -> [SeekEvent] {
+    var seek = TopSeek()
+    return frames.flatMap { seek.feed($0, sliding: sliding) }
+}
+
+private func ended(_ events: [SeekEvent]) -> Double? {
+    for case .ended(let millimetres) in events { return millimetres }
+    return nil
+}
+
+@Suite struct TopSeekTests {
+    @Test func aSeekLandingTenMillimetresDownAndArcingStillSeeks() {
+        // Lands 10 mm down and sags 8 mm over 40 mm sideways: the author's seeks are not dead level.
+        let events = run(stroke(from: (0.3, 1 - 10 / height), to: (0.3 + 40 / width, 1 - 18 / height), steps: 40))
+        #expect(events.contains(.began))
+        #expect(!events.contains(.cancelled))
+        #expect((ended(events) ?? 0) > 39)
+    }
+
+    @Test func aClearDropBelowTheLandingCallsTheSeekOff() {
+        // 15 mm sideways along the top, then 14 mm straight down before lifting.
+        var frames = stroke(from: (0.4, 0.95), to: (0.4 + 15 / width, 0.95), steps: 15)
+        frames.removeLast()
+        frames += stroke(
+            from: (0.4 + 15 / width, 0.95), to: (0.4 + 15 / width, 0.95 - 14 / height), steps: 14, start: 128
+        ).dropFirst()
+        let events = run(frames)
+        #expect(events.contains(.began))
+        #expect(events.contains(.cancelled))
+        #expect(ended(events) == nil)
+    }
+
+    @Test func aSidewaysSlideAlongTheTopSeeks() {
+        let events = run(stroke(from: (0.4, 0.97), to: (0.4 + 30 / width, 0.97)))
+        #expect(events.contains(.began))
+        let travel = ended(events) ?? 0
+        #expect(abs(travel - 30) < 0.5)
+        #expect(!events.contains(.cancelled))
+    }
+
+    @Test func aSlideToTheLeftSeeksBack() {
+        let events = run(stroke(from: (0.6, 0.95), to: (0.6 - 20 / width, 0.95)))
+        #expect((ended(events) ?? 0) < -19)
+    }
+
+    @Test func aTouchLowerDownIsNotASeek() {
+        let events = run(stroke(from: (0.4, 0.8), to: (0.4 + 30 / width, 0.8)))
+        #expect(!events.contains(.began))
+        // Logged with where it landed, to tune the strip.
+        #expect(events.contains { event in
+            if case .passed(.low, _, let landed) = event { abs(landed - 0.2 * height) < 0.1 } else { false }
+        })
+    }
+
+    @Test func aTouchFarBelowTheTopIsNotEvenLogged() {
+        #expect(run(stroke(from: (0.4, 0.5), to: (0.4 + 30 / width, 0.5))).isEmpty)
+    }
+
+    @Test func theSideEdgesBelongToTheEdgeSlides() {
+        let events = run(stroke(from: (0.03, 0.97), to: (0.03 + 30 / width, 0.97)))
+        #expect(!events.contains(.began))
+    }
+
+    @Test func aPointerMoveDownwardsFromTheTopIsNotASeek() {
+        // Down 20 mm while going 10 mm sideways: a pointer move, too slanted.
+        let events = run(stroke(from: (0.5, 0.97), to: (0.5 + 10 / width, 0.97 - 20 / height)))
+        #expect(!events.contains(.began))
+        #expect(events.contains { if case .passed(.crooked, _, _) = $0 { true } else { false } })
+    }
+
+    @Test func aFastPointerMoveFromJustBelowTheTopIsNotASeek() {
+        // Recorded 2026-12-13: landed 7.8 mm from the top, 8.5 mm sideways in 72 ms, then curved down.
+        let events = run(stroke(from: (0.52, 1 - 7.8 / height), to: (0.52 - 21 / width, 1 - 20.6 / height), steps: 17))
+        #expect(!events.contains(.began))
+    }
+
+    @Test func noSeekRightAfterTyping() {
+        let events = run(stroke(from: (0.4, 0.97), to: (0.4 + 30 / width, 0.97), sinceKeyPress: 300))
+        #expect(!events.contains(.began))
+        #expect(events.contains { if case .passed(.typing, _, _) = $0 { true } else { false } })
+    }
+
+    @Test func aFingerRestingThenMovingIsNotASeek() {
+        // Still for a second, then sideways: resting there, not seeking.
+        var frames = (0...125).map { index in
+            Frame(time: Double(index) * 8, contacts: [Contact(id: 1, x: 0.4, y: 0.97, size: 0.6)], sinceKeyPress: 5000)
+        }
+        frames += stroke(from: (0.4, 0.97), to: (0.4 + 20 / width, 0.97), start: 1008).dropFirst()
+        let events = run(frames)
+        #expect(!events.contains(.began))
+    }
+
+    @Test func leavingTheEdgeCallsTheSeekOff() {
+        var frames = stroke(from: (0.4, 0.97), to: (0.4 + 15 / width, 0.97))
+        frames.removeLast()
+        let last = frames.last!.time
+        frames += (1...20).map { index in
+            Frame(
+                time: last + Double(index) * 8,
+                contacts: [Contact(id: 1, x: 0.4 + 15 / width, y: 0.97 - Double(index) * 1.5 / height, size: 0.6)],
+                sinceKeyPress: 5000)
+        }
+        frames.append(Frame(time: last + 200, contacts: []))
+        let events = run(frames)
+        #expect(events.contains(.began))
+        #expect(events.contains(.cancelled))
+        #expect(ended(events) == nil)
+    }
+
+    @Test func aSecondFingerCallsTheSeekOff() {
+        var frames = stroke(from: (0.4, 0.97), to: (0.4 + 15 / width, 0.97))
+        frames.removeLast()
+        let last = frames.last!
+        frames.append(
+            Frame(
+                time: last.time + 8, contacts: last.contacts + [Contact(id: 2, x: 0.6, y: 0.5, size: 0.6)],
+                sinceKeyPress: 5000))
+        let events = run(frames)
+        #expect(events.contains(.cancelled))
+    }
+
+    @Test func aLiftingFrameEndsTheSeekWhereTheFingerWas() {
+        var frames = stroke(from: (0.4, 0.97), to: (0.4 + 20 / width, 0.97))
+        frames.removeLast()
+        let last = frames.last!
+        // The lifting frame jumps 5 mm: it must not count.
+        frames.append(
+            Frame(
+                time: last.time + 8,
+                contacts: [Contact(id: 1, x: 0.4 + 25 / width, y: 0.97, size: 0.3, lifting: true)],
+                sinceKeyPress: 5000))
+        let travel = ended(run(frames)) ?? 0
+        #expect(abs(travel - 20) < 0.5)
+    }
+
+    @Test func noSeekWhileAnEdgeSlideRuns() {
+        let events = run(stroke(from: (0.4, 0.97), to: (0.4 + 30 / width, 0.97)), sliding: true)
+        #expect(events.isEmpty)
+    }
+
+    @Test func secondsFollowTheSongsLength() {
+        // A three-minute song: about 1.8 s a millimetre; very short and very long ones are clamped.
+        #expect(abs(TopSeek.seconds(forMillimetres: 10, duration: 180) - 18) < 1e-9)
+        #expect(TopSeek.seconds(forMillimetres: 10, duration: 30) == 5)
+        #expect(TopSeek.seconds(forMillimetres: 10, duration: 3600) == 20)
+        #expect(TopSeek.seconds(forMillimetres: -10, duration: 180) < 0)
+    }
+}

@@ -317,6 +317,18 @@ private struct EdgesPage: View {
                         }
                     }
 
+                    SectionHeader(text: "Top edge").padding(.top, 8)
+                    Plate {
+                        PlateRow(
+                            title: "Seek in the song",
+                            caption: "Slide sideways along the top edge to move through the song Spotify is playing. "
+                                + "It goes there when you lift; move down off the edge to call it off."
+                        ) {
+                            Toggle("Seek in the song", isOn: $model.settings.swipe.seek)
+                                .toggleStyle(.switch).labelsHidden()
+                        }
+                    }
+
                     SectionHeader(text: "Detection").padding(.top, 8)
                     Plate {
                         SteppedSliderRow(

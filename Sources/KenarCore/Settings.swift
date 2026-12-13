@@ -20,6 +20,13 @@ public enum HapticStrength: String, Codable, Sendable, CaseIterable {
 public struct GestureThresholds: Codable, Sendable, Equatable {
     /// Share of the trackpad width on each side where a slide has to start.
     public var band: Double = 0.10
+    /// Share of the trackpad height, from the top edge, where a seek has to start (about 12 mm by default; the
+    /// calibration widens it to where the user's finger lands and narrows it only for touches that would seek by
+    /// mistake). The author's seeks landed 5-12 mm down in use (2026-12-13), lower than in calibration.
+    public var topBand: Double = 0.16
+    /// The narrowest top strip: below this, ordinary seeks miss it. A stored value under it came from the first
+    /// calibration, which narrowed the strip for sideways pointer moves (2026-12-13), and is replaced by the default.
+    public static let minimumTopBand = 0.10
     /// Vertical travel that turns a touch into a slide.
     public var activationMillimetres: Double = 1.5
     /// A touch that rests longer than this before moving is a resting hand, not a slide.
@@ -223,6 +230,8 @@ public struct SwipeSettings: Codable, Sendable, Equatable {
     /// While Spotify is open, taps and flicks go straight to it; otherwise (or off) they are the keyboard's media
     /// keys, which go to whatever is playing.
     public var spotifyDirect = true
+    /// Sliding sideways along the top edge moves through Spotify's song.
+    public var seek = true
 
     public init() {}
 
@@ -242,7 +251,7 @@ public enum TrackCommand: String, Sendable, Equatable {
 
 extension SwipeSettings {
     private enum CodingKeys: String, CodingKey {
-        case enabled, taps, nextOnRight, spotifyDirect
+        case enabled, taps, nextOnRight, spotifyDirect, seek
     }
 
     public init(from decoder: Decoder) throws {
@@ -252,6 +261,7 @@ extension SwipeSettings {
         taps = c.value(.taps, taps)
         nextOnRight = c.value(.nextOnRight, nextOnRight)
         spotifyDirect = c.value(.spotifyDirect, spotifyDirect)
+        seek = c.value(.seek, seek)
     }
 }
 
@@ -273,7 +283,7 @@ extension KeyedDecodingContainer {
 
 extension GestureThresholds {
     private enum CodingKeys: String, CodingKey {
-        case band, activationMillimetres, activationWindowMilliseconds, maxDriftMillimetres, maxContactSize
+        case band, topBand, activationMillimetres, activationWindowMilliseconds, maxDriftMillimetres, maxContactSize
         case keyQuietMilliseconds, earlyCancelMilliseconds, edgeTypingBand, edgeTypingMilliseconds
         case peekQuietMilliseconds, peekMaxSize, peekMaxDriftMillimetres
         case restingLeadMilliseconds, restingMoveMillimetres, palmGrowthSize, palmGrowthMilliseconds
@@ -283,6 +293,8 @@ extension GestureThresholds {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         band = c.number(.band, band, 0.03...0.2)
+        let storedTop = c.number(.topBand, topBand, 0.04...0.2)
+        topBand = storedTop < Self.minimumTopBand - 1e-9 ? topBand : storedTop
         activationMillimetres = c.number(.activationMillimetres, activationMillimetres, 0.5...6)
         activationWindowMilliseconds = c.number(.activationWindowMilliseconds, activationWindowMilliseconds, 200...2000)
         maxDriftMillimetres = c.number(.maxDriftMillimetres, maxDriftMillimetres, 0.5...6)
