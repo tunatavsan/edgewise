@@ -110,6 +110,8 @@ enum Replay {
             return "\(String(format: "%.1f", band * surface.heightMillimetres)) mm \(applied)"
         }
         print("top seeks applied by strip width (all false here): \(widths.joined(separator: " · "))")
+        let falseAtDefault = byStep.filter { seeks($0.value, surface: surface).applied > 0 }.keys.sorted()
+        if !falseAtDefault.isEmpty { print("false seeks at the default strip in: \(falseAtDefault.joined(separator: ", "))") }
         for (name, frames) in byStep.sorted(by: { $0.key < $1.key }) {
             guard let task = tasks[name] else { continue }
             let recording = CalibrationRecording(task: task, frames: frames)

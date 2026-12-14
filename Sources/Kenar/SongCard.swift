@@ -43,8 +43,8 @@ enum CardMetrics {
     static let lag = 0.035
     /// A card coming up on its own (the song changed while nothing was on show): the plate comes first, the cover
     /// comes into focus `coverLead` after it, and the words rise `rise` points into place `wordsLead` after it.
-    static let coverLead = 0.05
-    static let wordsLead = 0.08
+    static let coverLead = 0.03
+    static let wordsLead = 0.06
     static let rise: CGFloat = 7
     /// The card going: its words drift `lift` points up and dissolve, the cover after them, and the plate
     /// dissolves `plateAfter` later, so it is never seen leaving with half its content.

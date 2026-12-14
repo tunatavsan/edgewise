@@ -67,11 +67,11 @@ private func ended(_ events: [SeekEvent]) -> Double? {
     }
 
     @Test func aTouchLowerDownIsNotASeek() {
-        let events = run(stroke(from: (0.4, 0.65), to: (0.4 + 30 / width, 0.65)))
+        let events = run(stroke(from: (0.4, 0.55), to: (0.4 + 30 / width, 0.55)))
         #expect(!events.contains(.began))
         // Logged with where it landed, to tune the strip.
         #expect(events.contains { event in
-            if case .passed(.low, _, let landed) = event { abs(landed - 0.35 * height) < 0.1 } else { false }
+            if case .passed(.low, _, let landed) = event { abs(landed - 0.45 * height) < 0.1 } else { false }
         })
     }
 
@@ -125,6 +125,20 @@ private func ended(_ events: [SeekEvent]) -> Double? {
         let events = run(frames)
         #expect(events.contains(.cancelled))
         #expect(ended(events) == nil)
+    }
+
+    @Test func aLongLevelStrokeInTheLowerTierSeeks() {
+        // Recorded 2026-12-14 16:36: landed 28.5 mm down, 26 mm sideways.
+        let y = 1 - 28.5 / height
+        let events = run(stroke(from: (0.5, y), to: (0.5 + 26 / width, y - 2 / height)))
+        #expect(events.contains(.began))
+    }
+
+    @Test func aShortOrSlantedStrokeInTheLowerTierDoesNotSeek() {
+        let y = 1 - 27 / height
+        #expect(!run(stroke(from: (0.5, y), to: (0.5 + 6 / width, y))).contains(.began))
+        // 20 mm sideways and 9 mm down: an ordinary pointer move.
+        #expect(!run(stroke(from: (0.5, y), to: (0.5 + 20 / width, y - 9 / height))).contains(.began))
     }
 
     @Test func aSeekLandingTwentyOneMillimetresDownSeeks() {

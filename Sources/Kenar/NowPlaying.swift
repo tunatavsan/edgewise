@@ -20,6 +20,13 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
     private var covers: [String: (image: Data, accent: TrackCard.Colour?)] = [:]
     private var coverOrder: [String] = []
     private var loading: Set<String> = []
+    /// Covers by image address: the next song of the same album needs no second download.
+    private var images: [URL: Data] = [:]
+    private var imageOrder: [URL] = []
+    /// The connections to Spotify's two hosts are opened ahead of a change of song, so the cover's two requests skip
+    /// the handshakes (about 135 ms each, measured 2026-12-14).
+    private var warmedAt = Date.distantPast
+    private var warmTask: Task<Void, Never>?
     private var observer: (any NSObjectProtocol)?
     /// A seek Kenar sent, kept a moment to log where Spotify says the song went.
     private var sentSeek: (target: Double, at: Date)?
@@ -78,6 +85,45 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
     /// `side` is the way the finger flicked (+1 right, -1 left), nil for a tap.
     func noteGesture(_ command: TrackCommand, side: Double? = nil) {
         lastGesture = (command, Date(), side)
+        guard command != .playPause else { return }
+        warm()
+        // The card comes up at once on the song still playing; the next one slides into it when Spotify reports,
+        // so the flick answers without waiting for Spotify.
+        guard var card = current, onCard != nil else { return }
+        card.position =
+            Self.snapshot.withLock { $0 }?.position(at: ProcessInfo.processInfo.systemUptime) ?? card.position
+        card.stamp = Date()
+        card.reason = .changed
+        card.side = nil
+        shown = card
+        onCard?(card)
+    }
+
+    /// Opens the connections to Spotify's hosts, at most every 20 seconds.
+    private func warm() {
+        guard Date().timeIntervalSince(warmedAt) > 20 else { return }
+        warmedAt = Date()
+        for host in ["https://open.spotify.com/", "https://i.scdn.co/"] {
+            guard let url = URL(string: host) else { continue }
+            var request = URLRequest(url: url)
+            request.httpMethod = "HEAD"
+            request.timeoutInterval = 5
+            URLSession.shared.dataTask(with: request).resume()
+        }
+    }
+
+    /// Warms the connections a few seconds before the song on show ends.
+    private func scheduleWarm(_ state: State) {
+        warmTask?.cancel()
+        warmTask = nil
+        guard state.player == "Playing", let duration = state.duration, let position = state.position else { return }
+        let wait = duration - position - 5
+        guard wait > 0 else { return warm() }
+        warmTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.warm()
+        }
     }
 
     private func receive(_ state: State) {
@@ -94,6 +140,7 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
             }
         }
         Self.snapshot.withLock { $0 = snapshot }
+        scheduleWarm(state)
         if let sent = sentSeek, Date().timeIntervalSince(sent.at) < 3 {
             sentSeek = nil
             let reported = state.position.map { String(format: "%.1f s", $0) } ?? "no position"
@@ -164,16 +211,31 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
         lookup.queryItems = [URLQueryItem(name: "url", value: "https://open.spotify.com/track/\(track)")]
         guard let url = lookup.url else { return }
         loading.insert(id)
+        let started = Date()
         Task {
             defer { self.loading.remove(id) }
             guard let (meta, _) = try? await URLSession.shared.data(from: url),
                 let json = try? JSONSerialization.jsonObject(with: meta) as? [String: Any],
-                let thumbnail = (json["thumbnail_url"] as? String).flatMap(URL.init(string:)),
-                let (image, _) = try? await URLSession.shared.data(from: thumbnail), NSImage(data: image) != nil
+                let thumbnail = (json["thumbnail_url"] as? String).flatMap(URL.init(string:))
             else {
                 musicLog.info("no cover for this song")
                 return
             }
+            let image: Data
+            if let known = self.images[thumbnail] {
+                image = known
+            } else {
+                guard let (fetched, _) = try? await URLSession.shared.data(from: thumbnail), NSImage(data: fetched) != nil
+                else {
+                    musicLog.info("no cover for this song")
+                    return
+                }
+                image = fetched
+                self.images[thumbnail] = fetched
+                self.imageOrder.append(thumbnail)
+                if self.imageOrder.count > 30 { self.images[self.imageOrder.removeFirst()] = nil }
+            }
+            musicLog.info("cover in \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public) ms")
             self.keep(image, for: id)
         }
     }
