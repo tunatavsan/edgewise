@@ -68,6 +68,7 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
 
     func start() {
         guard observer == nil else { return }
+        restore()
         observer = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main
         ) { note in
@@ -136,12 +137,51 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
         }
     }
 
-    private func receive(_ state: State) {
+    /// Where the last report is kept, so a restart of Kenar (every install) still knows the song: Spotify reports
+    /// only on a change, and until then the top-edge seek had nothing to start from (2026-12-14 18:22).
+    private static let savedKey = "nowPlaying.last"
+
+    private func save(_ state: State) {
+        var saved: [String: Any] = [
+            "id": state.id, "title": state.title, "artist": state.artist, "album": state.album, "player": state.player,
+            "at": Date().timeIntervalSince1970,
+        ]
+        saved["duration"] = state.duration
+        saved["position"] = state.position
+        UserDefaults.standard.set(saved, forKey: Self.savedKey)
+    }
+
+    /// Takes the last report back when it is recent and Spotify has not been restarted since; a playing song is moved
+    /// on by the time that passed. The next report from Spotify replaces it.
+    private func restore() {
+        guard current == nil, let saved = UserDefaults.standard.dictionary(forKey: Self.savedKey),
+            let id = saved["id"] as? String, let at = saved["at"] as? Double,
+            let duration = saved["duration"] as? Double, var position = saved["position"] as? Double,
+            let spotify = NSRunningApplication.runningApplications(withBundleIdentifier: "com.spotify.client").first,
+            let launched = spotify.launchDate
+        else { return }
+        let age = Date().timeIntervalSince1970 - at
+        let player = saved["player"] as? String ?? ""
+        guard age >= 0, age < 15 * 60, launched.timeIntervalSince1970 < at, player != "Stopped" else { return }
+        if player == "Playing" { position += age }
+        guard position < duration else { return }
+        let state = State(
+            id: id, title: saved["title"] as? String ?? "", artist: saved["artist"] as? String ?? "",
+            album: saved["album"] as? String ?? "", player: player, duration: duration, position: position)
+        // Taken in like a first report: it shows no card, it only makes the song known.
+        receive(state, saving: false)
+        musicLog.info("song restored from \(Int(age), privacy: .public) s ago")
+        loadCover(for: id)
+    }
+
+    private func receive(_ state: State, saving: Bool = true) {
         guard state.player != "Stopped", !state.id.isEmpty else {
             current = nil
             Self.snapshot.withLock { $0 = nil }
+            UserDefaults.standard.removeObject(forKey: Self.savedKey)
             return
         }
+        if saving { save(state) }
         let snapshot = state.duration.flatMap { duration in
             state.position.map { position in
                 Snapshot(

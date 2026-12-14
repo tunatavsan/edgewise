@@ -242,6 +242,11 @@ struct TrackpadSlab: View {
     var ghost: KenarCore.Edge?
     /// Emphasises a strip this share of the height along the top edge (the seek's place) and fades the side bands.
     var topStrip: Double?
+    /// Emphasises a zone this share of the height along the bottom edge (the flick's place) and fades the sides.
+    var bottomStrip: Double?
+    /// Marks the top seek strip and the bottom flick zone without fading the sides, each with a handle to drag
+    /// its inner edge: the user sets them with a finger on the trackpad to see where it lands.
+    var zones: ZoneEdit?
     var pulse = 0
     var dimmed = false
     @Environment(\.colorScheme) private var scheme
@@ -261,13 +266,15 @@ struct TrackpadSlab: View {
                 HStack(spacing: 0) {
                     EdgeBand(
                         action: left, level: leftLevel, side: .left, radius: radius, engaged: engaged == .left,
-                        dimmed: (focus != nil && focus != .left) || topStrip != nil, breathing: focus == .left)
+                        dimmed: (focus != nil && focus != .left) || topStrip != nil || bottomStrip != nil,
+                        breathing: focus == .left)
                         .frame(width: width * band)
                         .opacity(left == .off ? 0 : 1)
                     Spacer(minLength: 0)
                     EdgeBand(
                         action: right, level: rightLevel, side: .right, radius: radius, engaged: engaged == .right,
-                        dimmed: (focus != nil && focus != .right) || topStrip != nil, breathing: focus == .right)
+                        dimmed: (focus != nil && focus != .right) || topStrip != nil || bottomStrip != nil,
+                        breathing: focus == .right)
                         .frame(width: width * band)
                         .opacity(right == .off ? 0 : 1)
                 }
@@ -280,12 +287,36 @@ struct TrackpadSlab: View {
                     .clipShape(shape)
                     .transition(.opacity)
                 }
+                if let bottomStrip {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        TopStrip(fromTop: false).frame(height: proxy.size.height * bottomStrip)
+                    }
+                    .clipShape(shape)
+                    .transition(.opacity)
+                }
+                if let zones {
+                    VStack(spacing: 0) {
+                        if let top = zones.top {
+                            ZoneBand(fromTop: true).frame(height: proxy.size.height * top.wrappedValue)
+                        }
+                        Spacer(minLength: 0)
+                        if let bottom = zones.bottom {
+                            ZoneBand(fromTop: false).frame(height: proxy.size.height * bottom.wrappedValue)
+                        }
+                    }
+                    .padding(.horizontal, width * band)
+                    .clipShape(shape)
+                }
                 LiveFingers(
                     engine: engine, band: band, leftAccent: Theme.accent(left), rightAccent: Theme.accent(right),
                     pulse: pulse)
                     .clipShape(shape)
                 if let ghost {
                     GhostFinger(edge: ghost, band: band, size: proxy.size)
+                }
+                if let zones {
+                    ZoneHandles(zones: zones, size: proxy.size, inset: width * band)
                 }
                 shape.strokeBorder(
                     LinearGradient(
@@ -302,8 +333,10 @@ struct TrackpadSlab: View {
     }
 }
 
-/// The strip along the top edge where a sideways slide seeks: a soft band that breathes, with arrows either way.
+/// The strip along the top edge where a sideways slide seeks, or along the bottom where a flick skips: a soft band
+/// that breathes, with arrows either way.
 private struct TopStrip: View {
+    var fromTop = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lit = false
 
@@ -311,14 +344,93 @@ private struct TopStrip: View {
         ZStack {
             LinearGradient(
                 colors: [Color.accentColor.opacity(lit ? 0.42 : 0.26), Color.accentColor.opacity(0.06)],
-                startPoint: .top, endPoint: .bottom)
-            Image(systemName: "arrow.left.and.right")
+                startPoint: fromTop ? .top : .bottom, endPoint: fromTop ? .bottom : .top)
+            Image(systemName: fromTop ? "arrow.left.and.right" : "forward.end.alt")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
         }
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { lit = true }
+        }
+    }
+}
+
+/// The two zones the user can set on the trackpad drawing, as shares of the height, and their limits.
+struct ZoneEdit {
+    var top: Binding<Double>?
+    var bottom: Binding<Double>?
+    var topRange: ClosedRange<Double>
+    var bottomRange: ClosedRange<Double>
+    var heightMillimetres: Double
+}
+
+/// A handle on the inner edge of each zone: drag it up or down; it reads how far from its edge the zone reaches.
+private struct ZoneHandles: View {
+    let zones: ZoneEdit
+    let size: CGSize
+    let inset: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let top = zones.top { handle(top, fromTop: true, range: zones.topRange) }
+            if let bottom = zones.bottom { handle(bottom, fromTop: false, range: zones.bottomRange) }
+        }
+        .frame(width: size.width, height: size.height)
+        .coordinateSpace(name: "zones")
+    }
+
+    private func handle(_ value: Binding<Double>, fromTop: Bool, range: ClosedRange<Double>) -> some View {
+        let y = fromTop ? size.height * value.wrappedValue : size.height * (1 - value.wrappedValue)
+        let millimetres = Int((value.wrappedValue * zones.heightMillimetres).rounded())
+        return HStack(spacing: 6) {
+            Capsule().fill(.white.opacity(0.9)).frame(width: 26, height: 4)
+            Text("\(millimetres) mm")
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.accentColor.opacity(0.85), in: Capsule())
+        }
+        .frame(width: size.width - inset * 2, height: 22)
+        .contentShape(Rectangle())
+        .position(x: size.width / 2, y: y)
+        .onHover { inside in
+            if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named("zones")).onChanged { drag in
+                let share = fromTop ? drag.location.y / size.height : 1 - drag.location.y / size.height
+                let stepped = (min(max(share, range.lowerBound), range.upperBound) * 200).rounded() / 200
+                if stepped != value.wrappedValue { value.wrappedValue = stepped }
+            }
+        )
+        .accessibilityElement()
+        .accessibilityLabel(fromTop ? "Seek strip" : "Flick zone")
+        .accessibilityValue("\(millimetres) millimetres")
+        .accessibilityAdjustableAction { direction in
+            let step = 1 / zones.heightMillimetres
+            let next = value.wrappedValue + (direction == .increment ? step : -step)
+            value.wrappedValue = min(max(next, range.lowerBound), range.upperBound)
+        }
+    }
+}
+
+/// A zone along the top or bottom edge, drawn quietly: a soft band fading towards the middle, its inner edge
+/// marked by a fine line, so a finger on the pad shows whether it lands inside.
+private struct ZoneBand: View {
+    let fromTop: Bool
+
+    var body: some View {
+        ZStack(alignment: fromTop ? .bottom : .top) {
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.24), Color.accentColor.opacity(0.05)],
+                startPoint: fromTop ? .top : .bottom, endPoint: fromTop ? .bottom : .top)
+            Rectangle().fill(Color.accentColor.opacity(0.55)).frame(height: 1)
+            Image(systemName: fromTop ? "arrow.left.and.right" : "forward.end.alt")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -426,6 +538,8 @@ struct EdgeGauge: View {
         HStack(alignment: .firstTextBaseline, spacing: 1) {
             Text(level.map { "\(Int(($0 * 100).rounded()))" } ?? "–")
                 .font(Typo.numeral(34))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.numericText(value: level ?? 0))
                 .animation(Motion.live, value: level)
             if level != nil {
@@ -456,7 +570,7 @@ struct HeroCard: View {
                             engine: model.engine, surface: surface, band: settings.thresholds.band,
                             left: settings.edges.left, right: settings.edges.right,
                             leftLevel: level(settings.edges.left), rightLevel: level(settings.edges.right),
-                            engaged: engagedEdge, dimmed: !settings.enabled)
+                            engaged: engagedEdge, zones: model.zoneEdit(surface: surface), dimmed: !settings.enabled)
                     } else {
                         EmptyTrackpad(surface: surface)
                     }
@@ -544,5 +658,20 @@ struct EmptyTrackpad: View {
                     .strokeBorder(.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         }
         .aspectRatio(surface.widthMillimetres / surface.heightMillimetres, contentMode: .fit)
+    }
+}
+
+extension AppModel {
+    /// The zones the trackpad drawing lets the user drag: the top seek strip while seeking is on, the bottom flick
+    /// zone while flicks are on.
+    func zoneEdit(surface: Surface) -> ZoneEdit {
+        ZoneEdit(
+            top: settings.swipe.seek
+                ? Binding(get: { self.settings.thresholds.topBand }, set: { self.settings.thresholds.topBand = $0 })
+                : nil,
+            bottom: settings.swipe.enabled
+                ? Binding(get: { self.settings.swipe.flickZone }, set: { self.settings.swipe.flickZone = $0 }) : nil,
+            topRange: GestureThresholds.minimumTopBand...GestureThresholds.maximumTopBand,
+            bottomRange: SwipeSettings.flickZoneRange, heightMillimetres: surface.heightMillimetres)
     }
 }

@@ -244,7 +244,9 @@ private struct EdgesPage: View {
                         engine: model.engine, surface: surface, band: model.settings.thresholds.band,
                         left: model.settings.edges.left, right: model.settings.edges.right,
                         leftLevel: level(model.settings.edges.left), rightLevel: level(model.settings.edges.right),
-                        engaged: engagedEdge, dimmed: !model.settings.enabled
+                        engaged: engagedEdge,
+                        zones: model.zoneEdit(surface: surface),
+                        dimmed: !model.settings.enabled
                     )
                     .frame(width: 250)
                     VStack(alignment: .leading, spacing: 14) {
@@ -298,6 +300,15 @@ private struct EdgesPage: View {
                                 .toggleStyle(.switch).labelsHidden()
                         }
                         PlateDivider()
+                        SteppedSliderRow(
+                            title: "Flick zone",
+                            caption: "How far up from the bottom a flick may start. The drawing above shows it; "
+                                + "put a finger on the trackpad to see where yours lands.",
+                            value: $model.settings.swipe.flickZone, range: SwipeSettings.flickZoneRange, step: 0.01,
+                            tickEvery: 0.05
+                        ) { String(format: "%.0f mm from the bottom", $0 * surface.heightMillimetres) }
+                        .disabled(!model.settings.swipe.enabled)
+                        PlateDivider()
                         PlateRow(
                             title: "Flick right for next",
                             caption: "Off: flick left for next, the way pages move under natural scrolling."
@@ -327,6 +338,16 @@ private struct EdgesPage: View {
                             Toggle("Seek in the song", isOn: $model.settings.swipe.seek)
                                 .toggleStyle(.switch).labelsHidden()
                         }
+                        PlateDivider()
+                        SteppedSliderRow(
+                            title: "Seek strip",
+                            caption: "How far down from the top a seek may start. Calibration may widen it to "
+                                + "where your finger lands.",
+                            value: $model.settings.thresholds.topBand,
+                            range: GestureThresholds.minimumTopBand...GestureThresholds.maximumTopBand, step: 0.01,
+                            tickEvery: 0.04
+                        ) { String(format: "%.0f mm from the top", $0 * surface.heightMillimetres) }
+                        .disabled(!model.settings.swipe.seek)
                     }
 
                     SectionHeader(text: "Detection").padding(.top, 8)

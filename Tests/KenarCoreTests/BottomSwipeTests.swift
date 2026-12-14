@@ -172,14 +172,21 @@ private func slope(from a: (Double, Double), to b: (Double, Double), steps: Int 
 
     @Test func aFlickHigherUpThePadFires() {
         var swipe = BottomSwipe()
-        let verdict = stroke(&swipe, line(0.45, 0.6, y: 0.34))
+        let verdict = stroke(&swipe, line(0.45, 0.6, y: 0.26))
         #expect(verdict?.rejection == nil)
         #expect(verdict?.direction == .right)
-        #expect(abs((verdict?.startMillimetres ?? 0) - 0.34 * 76.8) < 0.1)
+        #expect(abs((verdict?.startMillimetres ?? 0) - 0.26 * 76.8) < 0.1)
     }
 
     @Test func aLongPointerStrokeThatLiftsMovingIsNotAFlick() {
         var swipe = BottomSwipe()
-        #expect(stroke(&swipe, line(0.2, 0.6, y: 0.3))?.rejection == .long)
+        #expect(stroke(&swipe, line(0.2, 0.6, y: 0.2))?.rejection == .long)
+    }
+
+    @Test func theZoneFollowsTheSetting() {
+        var swipe = BottomSwipe()
+        swipe.setZone(0.15)
+        #expect(stroke(&swipe, line(0.45, 0.6, y: 0.2)) == nil)
+        #expect(stroke(&swipe, line(0.45, 0.6, y: 0.12), start: 1000, id: 2)?.rejection == nil)
     }
 }

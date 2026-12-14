@@ -2,7 +2,7 @@ import Foundation
 
 /// What the user was asked to do while a stretch of frames was recorded.
 public enum CalibrationTask: String, Codable, Sendable, CaseIterable {
-    case slideRight, slideLeft, fine, seekTop, tap, click, drag, typing, twoFinger
+    case slideRight, slideLeft, fine, seekTop, flickBottom, tap, click, drag, typing, twoFinger
 
     /// Slides should activate; everything else should not.
     public var shouldActivate: Bool {
@@ -14,6 +14,9 @@ public enum CalibrationTask: String, Codable, Sendable, CaseIterable {
 
     /// Sideways strokes along the top edge should seek; nothing else should.
     public var shouldSeek: Bool { self == .seekTop }
+
+    /// Quick sideways flicks along the bottom edge should skip a track; nothing else should.
+    public var shouldFlick: Bool { self == .flickBottom }
 }
 
 public struct CalibrationRecording: Sendable {
@@ -52,6 +55,13 @@ public struct CalibrationResult: Sendable {
     public var defaultSeekScore: CalibrationScore?
     /// How far from the top the user's deliberate seeks landed (90th percentile, mm).
     public var topLanding: Double?
+    /// The bottom flick zone from the user's flicks (`SwipeSettings.flickZone`); nil without bottom-edge flicks.
+    public var flickZone: Double?
+    /// Bottom-edge flicks replayed with that zone, and with the standard one, to compare.
+    public var flickScore: CalibrationScore?
+    public var defaultFlickScore: CalibrationScore?
+    /// How far above the bottom the user's deliberate flicks landed (90th percentile, mm).
+    public var bottomLanding: Double?
 }
 
 /// Derives personal thresholds from a calibration session and scores them by replaying every recorded touch through
@@ -140,6 +150,64 @@ public enum CalibrationAnalysis {
         return score
     }
 
+    /// Deliberate bottom-edge flicks (one finger, at least 5 mm sideways, landing in the bottom half) that fire with
+    /// a flick zone of `zone`, and other touches that would fire one.
+    public static func flickScore(_ recordings: [CalibrationRecording], zone: Double, thresholds: GestureThresholds,
+        surface: Surface) -> CalibrationScore
+    {
+        var score = CalibrationScore(slidesCaught: 0, slides: 0, falseStarts: 0, others: 0)
+        for recording in recordings {
+            for sequence in touches(in: recording.frames) {
+                var swipe = BottomSwipe(thresholds: thresholds, surface: surface)
+                swipe.setZone(zone)
+                var fired = false
+                for frame in sequence + [Frame(time: (sequence.last?.time ?? 0) + 8, contacts: [])] {
+                    if let verdict = swipe.feed(frame, sliding: false), verdict.rejection == nil { fired = true }
+                }
+                if recording.task.shouldFlick {
+                    guard bottomLanding(sequence, surface: surface) != nil else { continue }
+                    score.slides += 1
+                    if fired { score.slidesCaught += 1 }
+                } else {
+                    score.others += 1
+                    if fired { score.falseStarts += 1 }
+                }
+            }
+        }
+        return score
+    }
+
+    /// Where a deliberate bottom-edge flick landed, as a share of the height from the bottom; nil for anything else.
+    static func bottomLanding(_ sequence: [Frame], surface: Surface) -> Double? {
+        guard let first = sequence.first?.contacts.first, sequence.allSatisfy({ $0.contacts.count <= 1 }),
+            !sequence.contains(where: \.buttonDown), first.y <= 0.5
+        else { return nil }
+        let xs = sequence.compactMap { $0.contacts.first(where: { $0.id == first.id })?.x }
+        guard let low = xs.min(), let high = xs.max(), (high - low) * surface.widthMillimetres >= 5 else { return nil }
+        return first.y
+    }
+
+    /// The flick zone from where the user's flicks landed: their 90th percentile and 1.5 mm, narrowed in 0.5 mm steps
+    /// only while touches from the other steps would skip a track.
+    static func flickZone(_ recordings: [CalibrationRecording], thresholds: GestureThresholds, surface: Surface)
+        -> (zone: Double, landing: Double)?
+    {
+        let landings = recordings.filter { $0.task.shouldFlick }
+            .flatMap { touches(in: $0.frames).compactMap { bottomLanding($0, surface: surface) } }.sorted()
+        guard landings.count >= 3, let high = percentile(landings, 0.9) else { return nil }
+        let range = SwipeSettings.flickZoneRange
+        let step = 0.5 / surface.heightMillimetres
+        var best = (zone: SwipeSettings().flickZone, rank: Int.min)
+        var zone = clamp(high + 1.5 / surface.heightMillimetres, range.lowerBound, range.upperBound)
+        while zone >= range.lowerBound - 1e-9 {
+            let rank = rank(flickScore(recordings, zone: zone, thresholds: thresholds, surface: surface))
+            // Ties go to the wider zone: as safe, and more forgiving of where the finger lands.
+            if rank > best.rank { best = (zone, rank) }
+            zone -= step
+        }
+        return (best.zone, high * surface.heightMillimetres)
+    }
+
     /// Where a deliberate top-edge stroke landed, as a share of the height from the top; nil for anything else.
     static func landing(_ sequence: [Frame], surface: Surface) -> Double? {
         guard let first = sequence.first?.contacts.first, sequence.allSatisfy({ $0.contacts.count <= 1 }),
@@ -210,11 +278,18 @@ public enum CalibrationAnalysis {
         chosen.topBand = top.band
         let seeks = seekScore(recordings, thresholds: chosen, surface: surface)
         let standardSeeks = seekScore(recordings, thresholds: defaults, surface: surface)
+        let flicks = flickZone(recordings, thresholds: chosen, surface: surface)
+        let personalFlicks = flicks.map {
+            Self.flickScore(recordings, zone: $0.zone, thresholds: chosen, surface: surface)
+        }
+        let standardFlicks = Self.flickScore(
+            recordings, zone: SwipeSettings().flickZone, thresholds: defaults, surface: surface)
         return CalibrationResult(
             thresholds: chosen, score: personalChosen ? personal : standard, defaultScore: standard,
             fingerSize: fingerSize, palmSize: palmSize, typingGap: typingGap,
             seekScore: seeks.slides > 0 ? seeks : nil, defaultSeekScore: seeks.slides > 0 ? standardSeeks : nil,
-            topLanding: top.landing)
+            topLanding: top.landing, flickZone: flicks?.zone, flickScore: personalFlicks,
+            defaultFlickScore: flicks == nil ? nil : standardFlicks, bottomLanding: flicks?.landing)
     }
 
     /// False starts weigh three times a missed slide: an accidental change is worse than a slide that needs a retry.

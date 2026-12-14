@@ -20,14 +20,16 @@ public enum HapticStrength: String, Codable, Sendable, CaseIterable {
 public struct GestureThresholds: Codable, Sendable, Equatable {
     /// Share of the trackpad width on each side where a slide has to start.
     public var band: Double = 0.10
-    /// Share of the trackpad height, from the top edge, where a seek has to start (about 23 mm by default; the
-    /// calibration widens it, up to 26 mm, to where the user's finger lands and narrows it only for touches that
+    /// Share of the trackpad height, from the top edge, where a seek has to start (about 14 mm by default; the
+    /// calibration widens it, up to 20 mm, to where the user's finger lands and narrows it only for touches that
     /// would seek by mistake). A finger against the top edge has its centre well below it: the author's seeks landed
-    /// 5-21 mm down in use (2026-12-13), lower than in calibration. A seek only takes hold while Spotify plays a song
-    /// it has told Kenar about, so with no music the strip leaves the pointer alone.
-    public var topBand: Double = 0.30
-    /// The widest top strip calibration may choose (about 26 mm).
-    public static let maximumTopBand = 0.34
+    /// 0-15 mm down in use (2026-12-14 18:22). At 23 mm with a lower tier to 31 mm the author found the strip reached
+    /// the middle of the pad (2026-12-14 18:27), and at 17 mm asked for 14. A seek only takes hold while Spotify
+    /// plays a song it has told Kenar about, so with no music the strip leaves the pointer alone. Set on the Edges
+    /// page too.
+    public var topBand: Double = 0.18
+    /// The widest top strip calibration may choose (about 20 mm).
+    public static let maximumTopBand = 0.26
     /// The narrowest top strip: below this, ordinary seeks miss it. A stored value under it came from the first
     /// calibration, which narrowed the strip for sideways pointer moves (2026-12-13), and is replaced by the default.
     public static let minimumTopBand = 0.10
@@ -236,6 +238,10 @@ public struct SwipeSettings: Codable, Sendable, Equatable {
     public var spotifyDirect = true
     /// Sliding sideways along the top edge moves through Spotify's song.
     public var seek = true
+    /// Share of the pad height, from the bottom edge, where a flick must start (about 22 mm). The author found 17 mm
+    /// too low and 29 mm too high (2026-12-14); set on the Edges page.
+    public var flickZone = 0.28
+    public static let flickZoneRange = 0.13...0.45
 
     public init() {}
 
@@ -255,7 +261,7 @@ public enum TrackCommand: String, Sendable, Equatable {
 
 extension SwipeSettings {
     private enum CodingKeys: String, CodingKey {
-        case enabled, taps, nextOnRight, spotifyDirect, seek
+        case enabled, taps, nextOnRight, spotifyDirect, seek, flickZone
     }
 
     public init(from decoder: Decoder) throws {
@@ -266,6 +272,7 @@ extension SwipeSettings {
         nextOnRight = c.value(.nextOnRight, nextOnRight)
         spotifyDirect = c.value(.spotifyDirect, spotifyDirect)
         seek = c.value(.seek, seek)
+        flickZone = c.number(.flickZone, flickZone, Self.flickZoneRange)
     }
 }
 

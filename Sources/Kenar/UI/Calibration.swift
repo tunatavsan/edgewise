@@ -31,6 +31,10 @@ struct CalibrationStep: Identifiable {
             instruction: "Put one finger on the top edge of the trackpad, the one nearest the keyboard, and slide it sideways, the way you would move through a song. Lift between slides.",
             symbol: "arrow.left.and.right", target: 8, focus: nil),
         CalibrationStep(
+            task: .flickBottom, title: "Flick along the bottom edge",
+            instruction: "Put one finger near the bottom of the trackpad, where it feels natural, and flick it quickly sideways, the way you would skip a song. Lift while still moving. Flick both ways.",
+            symbol: "forward.end.alt", target: 8, focus: nil),
+        CalibrationStep(
             task: .tap, title: "Tap anywhere",
             instruction: "Tap the trackpad lightly, including near the edges. These must never change anything.",
             symbol: "hand.tap", target: 8, focus: nil),
@@ -228,6 +232,7 @@ struct CalibrationStep: Identifiable {
         case .slideLeft: return first.x < 0.12 && vertical >= 8 && fingers == 1
         case .fine: return onEdge && vertical >= 1 && fingers == 1
         case .seekTop: return 1 - first.y <= 0.3 && horizontal >= 8 && fingers == 1 && !clicked
+        case .flickBottom: return first.y <= 0.5 && horizontal >= 5 && fingers == 1 && !clicked
         case .tap: return duration < 350 && !clicked
         case .click: return clicked
         case .drag: return clicked && max(vertical, horizontal) >= 10
@@ -294,11 +299,13 @@ struct CalibrationPage: View {
         return "Calibration"
     }
 
-    private func slab(focus: KenarCore.Edge?, ghost: KenarCore.Edge?, top: Bool = false, pulse: Int = 0) -> some View {
+    private func slab(
+        focus: KenarCore.Edge?, ghost: KenarCore.Edge?, top: Bool = false, bottom: Bool = false, pulse: Int = 0
+    ) -> some View {
         TrackpadSlab(
             engine: model.engine, surface: surface, band: model.settings.thresholds.band,
             left: model.settings.edges.left, right: model.settings.edges.right, focus: focus, ghost: ghost,
-            topStrip: top ? 0.14 : nil, pulse: pulse)
+            topStrip: top ? 0.14 : nil, bottomStrip: bottom ? 0.22 : nil, pulse: pulse)
     }
 
     // MARK: Intro
@@ -361,6 +368,7 @@ struct CalibrationPage: View {
         case .slideLeft: "Left"
         case .fine: "Small"
         case .seekTop: "Top"
+        case .flickBottom: "Bottom"
         case .tap: "Tap"
         case .click: "Click"
         case .drag: "Drag"
@@ -387,7 +395,7 @@ struct CalibrationPage: View {
             // One slab for every step: only the emphasised band changes, so nothing is rebuilt between steps.
             slab(
                 focus: step.focus, ghost: slideStep && calibration.count == 0 ? step.focus : nil,
-                top: step.task == .seekTop, pulse: typing ? 0 : calibration.count
+                top: step.task == .seekTop, bottom: step.task == .flickBottom, pulse: typing ? 0 : calibration.count
             )
             .frame(maxHeight: typing ? 150 : 250)
             .frame(maxWidth: .infinity)
@@ -489,6 +497,21 @@ struct CalibrationPage: View {
                             calibratedText: "\(seeks.falseStarts) / \(seeks.others)")
                     }
                 }
+                if let flicks = result.flickScore, let plain = result.defaultFlickScore {
+                    Plate {
+                        CompareRow(
+                            title: "Flicks along the bottom recognised", standard: rate(plain.slidesCaught, plain.slides),
+                            calibrated: rate(flicks.slidesCaught, flicks.slides),
+                            standardText: "\(plain.slidesCaught) / \(plain.slides)",
+                            calibratedText: "\(flicks.slidesCaught) / \(flicks.slides)")
+                        PlateDivider()
+                        CompareRow(
+                            title: "Other touches that would skip", standard: rate(plain.falseStarts, plain.others),
+                            calibrated: rate(flicks.falseStarts, flicks.others),
+                            standardText: "\(plain.falseStarts) / \(plain.others)",
+                            calibratedText: "\(flicks.falseStarts) / \(flicks.others)")
+                    }
+                }
                 Plate {
                     DisclosureGroup("Details") {
                         VStack(alignment: .leading, spacing: 8) {
@@ -507,6 +530,15 @@ struct CalibrationPage: View {
                                     format: "%.1f mm of the top  (now %.1f mm)",
                                     result.thresholds.topBand * surface.heightMillimetres,
                                     current.topBand * surface.heightMillimetres))
+                            if let landing = result.bottomLanding, let zone = result.flickZone {
+                                detail("Your flicks landed within", String(format: "%.1f mm of the bottom", landing))
+                                detail(
+                                    "Flicks start within",
+                                    String(
+                                        format: "%.1f mm of the bottom  (now %.1f mm)",
+                                        zone * surface.heightMillimetres,
+                                        model.settings.swipe.flickZone * surface.heightMillimetres))
+                            }
                             detail(
                                 "Slides wait after the last key press",
                                 "\(Int(result.thresholds.keyQuietMilliseconds)) ms  (now \(Int(current.keyQuietMilliseconds)) ms)")
@@ -520,6 +552,7 @@ struct CalibrationPage: View {
             HStack(spacing: 12) {
                 Button {
                     model.settings.thresholds = result.thresholds
+                    if let zone = result.flickZone { model.settings.swipe.flickZone = zone }
                     model.settings.calibratedAt = Date()
                     calibration.phase = .intro
                 } label: {

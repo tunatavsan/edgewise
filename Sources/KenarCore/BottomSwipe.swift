@@ -27,11 +27,17 @@ public struct SwipeVerdict: Sendable, Equatable {
 /// before the finger lifts; a flick does not, which is what tells the two apart. Decided on lift, so a pointer move
 /// that happens to start low is never cut short.
 public struct BottomSwipe: Sendable {
-    /// Share of the pad height, from the bottom edge, where the flick must start (about 29 mm: the author found 12 mm
-    /// too low on 2026-12-13 and 17 mm still too low on 2026-12-14; the recordings fire no flick up to 37 mm).
-    public var startBand = 0.38
+    /// Share of the pad height, from the bottom edge, where the flick must start (`SwipeSettings.flickZone`, about
+    /// 22 mm: the author found 12 and 17 mm too low and 29 mm too high; the recordings fire no flick up to 37 mm).
+    public var startBand = 0.28
     /// The finger must stay below this share of the height.
-    public var ceiling = 0.54
+    public var ceiling = 0.44
+
+    /// Sets where a flick may start; the finger may rise a little above it on the way.
+    public mutating func setZone(_ share: Double) {
+        startBand = share
+        ceiling = share + 0.16
+    }
     /// Longer than this is a pointer stroke rowed across the pad, which can lift while still moving; the author's
     /// flicks measured 5-22 mm.
     public var maximumTravelMillimetres = 40.0

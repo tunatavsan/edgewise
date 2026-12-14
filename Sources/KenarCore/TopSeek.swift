@@ -28,17 +28,10 @@ public enum SeekEvent: Sendable, Equatable {
 /// the way leaves the song where it was.
 public struct TopSeek: Sendable {
     /// Share of the pad height, from the top edge, where the finger must land (`GestureThresholds.topBand`, about
-    /// 23 mm). No touch in the 2026-12-13 recordings would have seeked with a strip up to 26 mm.
+    /// 17 mm). No touch in the 2026-12-13 recordings would have seeked with a strip up to 26 mm.
     public var startBand: Double
     /// Touches landing this far from the top are followed only to be logged as near misses (about 31 mm).
     public var nearBand = 0.5
-    /// Below the strip, this much more of the height (about 8 mm) still seeks, but only a long, level stroke: the
-    /// author's deliberate seeks landed 25-29 mm down and ran 11-27 mm sideways (2026-12-14), where an ordinary
-    /// pointer move runs shorter or slants (a recorded one ran level to 0.25, so 0.2). A strip calibration narrowed
-    /// below the standard width has no lower tier: it was narrowed to keep touches like those out.
-    public var lowerTier = 0.10
-    public var lowerTravel = 10.0
-    public var lowerStraightness = 0.2
     /// Dropping this share of the height below where the finger landed calls the seek off (about 12 mm): the way to
     /// let go without seeking is to slide down off the strip.
     public var dropBand = 0.16
@@ -72,8 +65,6 @@ public struct TopSeek: Sendable {
         var y: Double
         var active = false
         var rejection: SeekRejection?
-        /// Landed in the lower tier: it needs a longer, more level stroke.
-        var deep = false
     }
 
     private var track: Track?
@@ -88,11 +79,6 @@ public struct TopSeek: Sendable {
 
     public var isActive: Bool { track?.active == true }
 
-    /// How far from the top a seek may land: the strip, and the lower tier below it unless calibration narrowed the
-    /// strip.
-    public var reach: Double {
-        startBand >= GestureThresholds().topBand - 1e-9 ? startBand + lowerTier : startBand
-    }
     public var activeID: Int? { track.flatMap { $0.active ? $0.id : nil } }
 
     /// Seconds of song for `millimetres` of sideways travel: about the whole song over 100 mm, no coarser than 2 s
@@ -154,9 +140,8 @@ public struct TopSeek: Sendable {
                 : nil
             current.x = contact.x
             current.y = contact.y
-            let needed = current.deep ? lowerTravel : activationMillimetres
-            if current.rejection == nil, abs(travel) >= needed {
-                let bent = rise > (current.deep ? lowerStraightness : straightness) * abs(travel)
+            if current.rejection == nil, abs(travel) >= activationMillimetres {
+                let bent = rise > straightness * abs(travel)
                 if left {
                     current.rejection = .crooked
                 } else if frame.time - current.down > activationWindowMilliseconds {
@@ -182,14 +167,14 @@ public struct TopSeek: Sendable {
             !before.contains(contact.id), 1 - contact.y <= nearBand
         else { return [] }
         let rejection: SeekRejection? =
-            1 - contact.y > reach ? .low
+            1 - contact.y > startBand ? .low
             : frame.buttonDown ? .button
             : frame.sinceKeyPress < keyQuietMilliseconds ? .typing
             : contact.size > maximumContactSize ? .palm
             : nil
         track = Track(
             id: contact.id, down: frame.time, startX: contact.x, startY: contact.y, x: contact.x, y: contact.y,
-            rejection: rejection, deep: 1 - contact.y > startBand)
+            rejection: rejection)
         return []
     }
 

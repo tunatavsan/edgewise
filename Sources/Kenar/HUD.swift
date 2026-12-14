@@ -980,7 +980,7 @@ struct GlassRecipe: Equatable {
         // The Dock's variant. On macOS 27.2 it is the very material the public clear style uses (the same backdrop
         // filter, value for value): what sets this look apart is the lightly blurred backdrop, under which the rim's
         // bend (inner refraction -28.6 over a band of 15.8) shows. Over a clear backdrop the content needs more scrim.
-        case .dock: GlassRecipe(variant: 2, sharp: true, tint: 0.42, scrim: 0.62)
+        case .dock: GlassRecipe(variant: 2, sharp: true, tint: 0.5, scrim: 0.62)
         // The loupe: no blur at all, a narrow bend at the edge and a little colour fringing. Dark from the tint.
         case .lens: GlassRecipe(variant: 20, sharp: false, tint: 0.5, scrim: 0.6)
         case .clear: GlassRecipe(variant: nil, sharp: false, tint: 0.55, scrim: 0.55)
@@ -1029,10 +1029,10 @@ struct GlassRecipe: Equatable {
     /// The backdrop filter's blur: one even radius over the whole glass, and five extra layers of blur that come in
     /// with different strength in different parts of it (the system's are all on, over a radius of 5, which is what
     /// turns the desktop under the glass to milk). With the layers off the radius alone blurs the desktop evenly:
-    /// 6 keeps what is behind from showing through as readable detail, while the bend at the rim still reads as the
-    /// desktop. (2.5 left it nearly sharp, which showed too much of what was behind.)
+    /// 12 turns what is behind into soft colour, while the bend at the rim still carries it. (2.5 left it nearly
+    /// sharp; at 6 the author still found too much of what was behind showing, 2026-12-14.)
     private static let sharpBackdrop: [(key: String, value: Double)] =
-        [("inputBlurRadius", 6)] + (0...4).map { ("inputBlurOpacity\($0)", 0.0) }
+        [("inputBlurRadius", 12)] + (0...4).map { ("inputBlurOpacity\($0)", 0.0) }
 
     /// Draws the desktop under the glass under that light, even blur: finds the backdrop layers in the glass and the
     /// filter on them that blurs (the one with the blur layers), and sets its blur. A layer is touched only when a

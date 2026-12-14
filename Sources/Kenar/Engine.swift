@@ -458,6 +458,7 @@ final class Engine: @unchecked Sendable {
             trackpad = pad
             recognizer = EdgeRecognizer(thresholds: settings.thresholds, surface: surface)
             swipe = BottomSwipe(thresholds: settings.thresholds, surface: surface)
+            swipe.setZone(settings.swipe.flickZone)
             topSeek = TopSeek(thresholds: settings.thresholds, surface: surface)
             bottomTap = BottomTap(thresholds: settings.thresholds, surface: surface)
             status = EngineStatus(
@@ -513,6 +514,7 @@ final class Engine: @unchecked Sendable {
             recognizer.thresholds = settings.thresholds
             swipe.keyQuietMilliseconds = settings.thresholds.keyQuietMilliseconds
             swipe.maximumContactSize = settings.thresholds.maxContactSize
+            swipe.setZone(settings.swipe.flickZone)
             bottomTap.keyQuietMilliseconds = settings.thresholds.keyQuietMilliseconds
             bottomTap.maximumContactSize = settings.thresholds.maxContactSize
             topSeek.startBand = settings.thresholds.topBand

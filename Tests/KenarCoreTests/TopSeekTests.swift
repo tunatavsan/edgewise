@@ -127,24 +127,19 @@ private func ended(_ events: [SeekEvent]) -> Double? {
         #expect(ended(events) == nil)
     }
 
-    @Test func aLongLevelStrokeInTheLowerTierSeeks() {
-        // Recorded 2026-12-14 16:36: landed 28.5 mm down, 26 mm sideways.
-        let y = 1 - 28.5 / height
-        let events = run(stroke(from: (0.5, y), to: (0.5 + 26 / width, y - 2 / height)))
-        #expect(events.contains(.began))
+    @Test func aLevelStrokeTowardsTheMiddleDoesNotSeek() {
+        // The author found the strip reached the middle of the pad (2026-12-14 18:27): 20.5 and 28.5 mm down no
+        // longer seek, however level and long.
+        for landed in [20.5, 28.5] {
+            let y = 1 - landed / height
+            #expect(!run(stroke(from: (0.5, y), to: (0.5 + 26 / width, y))).contains(.began))
+        }
     }
 
-    @Test func aShortOrSlantedStrokeInTheLowerTierDoesNotSeek() {
-        let y = 1 - 27 / height
-        #expect(!run(stroke(from: (0.5, y), to: (0.5 + 6 / width, y))).contains(.began))
-        // 20 mm sideways and 9 mm down: an ordinary pointer move.
-        #expect(!run(stroke(from: (0.5, y), to: (0.5 + 20 / width, y - 9 / height))).contains(.began))
-    }
-
-    @Test func aSeekLandingTwentyOneMillimetresDownSeeks() {
-        // Recorded 2026-12-13 21:27: landed 20.5 mm down, 20 mm sideways.
-        let y = 1 - 20.5 / height
-        let events = run(stroke(from: (0.5, y), to: (0.5 - 20 / width, y)))
+    @Test func aSeekLandingThirteenMillimetresDownSeeks() {
+        // Recorded 2026-12-14 18:22: landed 13.0 mm down, 30 mm sideways.
+        let y = 1 - 13 / height
+        let events = run(stroke(from: (0.5, y), to: (0.5 + 30 / width, y)))
         #expect(events.contains(.began))
     }
 
