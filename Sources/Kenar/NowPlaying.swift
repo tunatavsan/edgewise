@@ -27,6 +27,16 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
     /// the handshakes (about 135 ms each, measured 2026-12-14).
     private var warmedAt = Date.distantPast
     private var warmTask: Task<Void, Never>?
+    /// The last cover lookup and image: warming repeats them past the cache, so the very connections the next cover
+    /// takes are open (a HEAD to the hosts left the next cover at 300-600 ms instead of about 180, 2026-12-14).
+    private var lastLookup: URL?
+    private var lastImage: URL?
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 4
+        configuration.httpMaximumConnectionsPerHost = 2
+        return URLSession(configuration: configuration)
+    }()
     private var observer: (any NSObjectProtocol)?
     /// A seek Kenar sent, kept a moment to log where Spotify says the song went.
     private var sentSeek: (target: Double, at: Date)?
@@ -99,16 +109,16 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
         onCard?(card)
     }
 
-    /// Opens the connections to Spotify's hosts, at most every 20 seconds.
+    /// Opens the connections to Spotify's hosts, at most every 10 seconds.
     private func warm() {
-        guard Date().timeIntervalSince(warmedAt) > 20 else { return }
+        guard Date().timeIntervalSince(warmedAt) > 10 else { return }
         warmedAt = Date()
-        for host in ["https://open.spotify.com/", "https://i.scdn.co/"] {
-            guard let url = URL(string: host) else { continue }
-            var request = URLRequest(url: url)
-            request.httpMethod = "HEAD"
-            request.timeoutInterval = 5
-            URLSession.shared.dataTask(with: request).resume()
+        let fallback = ["https://open.spotify.com/oembed", "https://i.scdn.co/image/"].compactMap(URL.init(string:))
+        // The lookup is a kilobyte, so it is asked again; the image only by its head, so nothing is downloaded.
+        for (url, method) in [(lastLookup ?? fallback[0], "GET"), (lastImage ?? fallback[1], "HEAD")] {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+            request.httpMethod = method
+            session.dataTask(with: request).resume()
         }
     }
 
@@ -212,20 +222,23 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
         guard let url = lookup.url else { return }
         loading.insert(id)
         let started = Date()
+        lastLookup = url
         Task {
             defer { self.loading.remove(id) }
-            guard let (meta, _) = try? await URLSession.shared.data(from: url),
+            guard let (meta, _) = try? await self.session.data(from: url),
                 let json = try? JSONSerialization.jsonObject(with: meta) as? [String: Any],
                 let thumbnail = (json["thumbnail_url"] as? String).flatMap(URL.init(string:))
             else {
                 musicLog.info("no cover for this song")
                 return
             }
+            let looked = Date()
+            self.lastImage = thumbnail
             let image: Data
             if let known = self.images[thumbnail] {
                 image = known
             } else {
-                guard let (fetched, _) = try? await URLSession.shared.data(from: thumbnail), NSImage(data: fetched) != nil
+                guard let (fetched, _) = try? await self.session.data(from: thumbnail), NSImage(data: fetched) != nil
                 else {
                     musicLog.info("no cover for this song")
                     return
@@ -235,7 +248,9 @@ private let musicLog = Logger(subsystem: "com.tavsan.kenar", category: "music")
                 self.imageOrder.append(thumbnail)
                 if self.imageOrder.count > 30 { self.images[self.imageOrder.removeFirst()] = nil }
             }
-            musicLog.info("cover in \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public) ms")
+            musicLog.info(
+                "cover in \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public) ms (lookup \(Int(looked.timeIntervalSince(started) * 1000), privacy: .public) ms)"
+            )
             self.keep(image, for: id)
         }
     }

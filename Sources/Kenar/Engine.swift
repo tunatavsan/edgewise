@@ -1338,8 +1338,8 @@ final class Engine: @unchecked Sendable {
         }
         guard enabled else { return }
         let detail = String(
-            format: "%@ %.0f mm in %.0f ms, %.0f mm/s at lift", verdict.direction.rawValue, verdict.travelMillimetres,
-            verdict.milliseconds, verdict.liftSpeed)
+            format: "%@ %.0f mm in %.0f ms, %.0f mm/s at lift, from %.0f mm up", verdict.direction.rawValue,
+            verdict.travelMillimetres, verdict.milliseconds, verdict.liftSpeed, verdict.startMillimetres)
         if let rejection = verdict.rejection {
             log.info("bottom flick not taken (\(rejection.rawValue, privacy: .public)): \(detail, privacy: .public)")
             return

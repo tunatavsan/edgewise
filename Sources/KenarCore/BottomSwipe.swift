@@ -7,7 +7,7 @@ public enum SwipeDirection: String, Sendable, Codable, Equatable {
 
 /// Why a touch that started on the bottom edge was not a swipe. Raw values go to the log.
 public enum SwipeRejection: String, Sendable, Equatable {
-    case secondFinger, button, typing, palm, wandered, short, crooked, slow, stopped, slide, cooldown
+    case secondFinger, button, typing, palm, wandered, short, long, crooked, slow, stopped, slide, cooldown
 }
 
 /// The outcome of a touch that started on the bottom edge, decided when it lifts.
@@ -18,6 +18,8 @@ public struct SwipeVerdict: Sendable, Equatable {
     public var milliseconds: Double
     /// Sideways speed over the last moments before the lift, in millimetres a second.
     public var liftSpeed: Double
+    /// How far above the bottom edge the finger landed.
+    public var startMillimetres: Double = 0
 }
 
 /// A quick sideways flick along the bottom edge of the trackpad: one finger, starting low, staying low, straight,
@@ -25,11 +27,14 @@ public struct SwipeVerdict: Sendable, Equatable {
 /// before the finger lifts; a flick does not, which is what tells the two apart. Decided on lift, so a pointer move
 /// that happens to start low is never cut short.
 public struct BottomSwipe: Sendable {
-    /// Share of the pad height, from the bottom edge, where the flick must start (about 17 mm: the author found 12 mm
-    /// too low, 2026-12-13).
-    public var startBand = 0.22
+    /// Share of the pad height, from the bottom edge, where the flick must start (about 29 mm: the author found 12 mm
+    /// too low on 2026-12-13 and 17 mm still too low on 2026-12-14; the recordings fire no flick up to 37 mm).
+    public var startBand = 0.38
     /// The finger must stay below this share of the height.
-    public var ceiling = 0.38
+    public var ceiling = 0.54
+    /// Longer than this is a pointer stroke rowed across the pad, which can lift while still moving; the author's
+    /// flicks measured 5-22 mm.
+    public var maximumTravelMillimetres = 40.0
     /// The author's flicks measured 13–17 mm (2026-12-13); what tells a flick from a pointer move is the lift speed.
     public var minimumTravelMillimetres = 9.0
     /// A very quick flick may be shorter: skipping several songs in a row, the author's flicks shrank to 5-7 mm in
@@ -139,6 +144,7 @@ public struct BottomSwipe: Sendable {
         let rejection =
             track.rejection
             ?? (abs(travel) < (quick ? quickTravelMillimetres : minimumTravelMillimetres) ? .short
+                : abs(travel) > maximumTravelMillimetres ? .long
                 : max(rise, wobble) > maximumWobbleMillimetres || max(rise, wobble) > straightness * abs(travel)
                     ? .crooked
                 : last.time - track.down > maximumMilliseconds ? .slow
@@ -147,6 +153,7 @@ public struct BottomSwipe: Sendable {
         if rejection == nil { lastFired = time }
         return SwipeVerdict(
             direction: travel > 0 ? .right : .left, rejection: rejection, travelMillimetres: abs(travel),
-            milliseconds: last.time - track.down, liftSpeed: speed)
+            milliseconds: last.time - track.down, liftSpeed: speed,
+            startMillimetres: track.startY * surface.heightMillimetres)
     }
 }

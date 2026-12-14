@@ -93,8 +93,8 @@ enum CardSprings {
     static let arriveCover = Spring(response: 0.38, dampingRatio: 1)
     /// The words and the cover going before the plate.
     static let depart = Spring(response: 0.26, dampingRatio: 1)
-    /// A cover arriving over its placeholder.
-    static let cover = Spring(response: 0.4, dampingRatio: 1)
+    /// A cover arriving over its placeholder: quick, since it is already late.
+    static let cover = Spring(response: 0.24, dampingRatio: 1)
     /// The meter rising for play and folding away for a pause; it bounces once.
     static let playing = Spring(response: 0.34, dampingRatio: 0.72)
 }

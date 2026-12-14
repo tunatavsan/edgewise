@@ -50,8 +50,8 @@ if touch frames stop arriving, on quit, and at every launch.
 
 A bottom-edge tap is one finger, under 250 ms, moving less than 2 mm, in the lowest 15 % of the pad. With
 tap-to-click on, the click macOS makes from that tap is taken back, so it does not click whatever is under the
-pointer. A flick is a straight sideways stroke in the lowest 22 % that is still moving when the finger lifts; a
-pointer move that comes to rest before lifting is not a flick.
+pointer. A flick is a straight sideways stroke of 5-40 mm starting in the lowest 38 % (about 29 mm) that is still
+moving when the finger lifts; a pointer move that comes to rest before lifting is not a flick, nor is a longer stroke.
 
 A seek starts from one finger landing in the top 23 mm (corners included: an edge slide goes up and down, a seek sideways), more than 1.25 s after the
 last key press, that goes at least 3 mm sideways and fairly straight within 0.8 s. The finger may sag as it

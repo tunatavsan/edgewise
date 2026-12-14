@@ -60,12 +60,12 @@ private func slope(from a: (Double, Double), to b: (Double, Double), steps: Int 
 
     @Test func aTouchThatStartsHigherIsNotFollowed() {
         var swipe = BottomSwipe()
-        #expect(stroke(&swipe, line(0.6, 0.35, y: 0.3)) == nil)
+        #expect(stroke(&swipe, line(0.6, 0.35, y: 0.45)) == nil)
     }
 
     @Test func climbingOffTheEdgeIsRejected() {
         var swipe = BottomSwipe()
-        let path = slope(from: (0.6, 0.05), to: (0.35, 0.45))
+        let path = slope(from: (0.6, 0.05), to: (0.35, 0.65))
         #expect(stroke(&swipe, path)?.rejection == .wandered)
     }
 
@@ -168,5 +168,18 @@ private func slope(from a: (Double, Double), to b: (Double, Double), steps: Int 
         let verdict = stroke(&swipe, line(0.6, 0.545, steps: 8))
         #expect(verdict?.rejection == nil)
         #expect(verdict?.direction == .left)
+    }
+
+    @Test func aFlickHigherUpThePadFires() {
+        var swipe = BottomSwipe()
+        let verdict = stroke(&swipe, line(0.45, 0.6, y: 0.34))
+        #expect(verdict?.rejection == nil)
+        #expect(verdict?.direction == .right)
+        #expect(abs((verdict?.startMillimetres ?? 0) - 0.34 * 76.8) < 0.1)
+    }
+
+    @Test func aLongPointerStrokeThatLiftsMovingIsNotAFlick() {
+        var swipe = BottomSwipe()
+        #expect(stroke(&swipe, line(0.2, 0.6, y: 0.3))?.rejection == .long)
     }
 }

@@ -32,9 +32,13 @@ enum Replay {
     }
 
     /// Bottom-edge flicks the swipe rule fires on. No recorded step asks for one, so every fire is a false one.
-    static func flicks(_ frames: [Frame], surface: Surface) -> (fired: Int, judged: Int) {
+    static func flicks(_ frames: [Frame], surface: Surface, band: Double? = nil) -> (fired: Int, judged: Int) {
         var recognizer = EdgeRecognizer(thresholds: GestureThresholds(), surface: surface)
         var swipe = BottomSwipe(thresholds: GestureThresholds(), surface: surface)
+        if let band {
+            swipe.ceiling += band - swipe.startBand
+            swipe.startBand = band
+        }
         var fired = 0
         var judged = 0
         for frame in frames {
@@ -110,6 +114,12 @@ enum Replay {
             return "\(String(format: "%.1f", band * surface.heightMillimetres)) mm \(applied)"
         }
         print("top seeks applied by strip width (all false here): \(widths.joined(separator: " · "))")
+        // Bottom flicks fired by zone height: none of these steps is a flick, so any is false.
+        let zones = [0.22, 0.28, 0.33, 0.38, 0.43, 0.48].map { band -> String in
+            let fired = byStep.values.reduce(0) { $0 + flicks($1, surface: surface, band: band).fired }
+            return "\(String(format: "%.0f", band * surface.heightMillimetres)) mm \(fired)"
+        }
+        print("bottom flicks fired by zone height (all false here): \(zones.joined(separator: " · "))")
         let falseAtDefault = byStep.filter { seeks($0.value, surface: surface).applied > 0 }.keys.sorted()
         if !falseAtDefault.isEmpty { print("false seeks at the default strip in: \(falseAtDefault.joined(separator: ", "))") }
         for (name, frames) in byStep.sorted(by: { $0.key < $1.key }) {
