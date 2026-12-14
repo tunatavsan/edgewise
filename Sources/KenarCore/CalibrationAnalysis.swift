@@ -261,6 +261,19 @@ public enum CalibrationAnalysis {
             thresholds.maxContactSize = clamp(fingerSize * 1.15, 0.9, 1.6)
         }
 
+        // How drawn out the user's own sliding fingers get: the heel-of-hand rule starts just past them, so an
+        // unusual fingertip is never taken for a palm.
+        let slideShapes = recordings.filter { $0.task.shouldActivate }
+            .flatMap { touches(in: $0.frames) }
+            .compactMap { sequence -> Double? in
+                let shapes = sequence.prefix(12).flatMap { $0.contacts.map(\.elongation) }.filter { $0 > 1 }
+                return shapes.max()
+            }
+            .sorted()
+        if slideShapes.count >= 8, let usual = percentile(slideShapes, 0.95) {
+            thresholds.palmElongation = clamp(usual + 0.15, 1.5, 2.6)
+        }
+
         let presses = recordings.filter { $0.task == .typing }.flatMap(\.keyPresses).sorted()
         let gaps = zip(presses, presses.dropFirst()).map { $1 - $0 }.filter { $0 < 3000 }.sorted()
         let typingGap = percentile(gaps, 0.98)

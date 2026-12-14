@@ -41,6 +41,12 @@ public struct GestureThresholds: Codable, Sendable, Equatable {
     public var maxDriftMillimetres: Double = 2.0
     /// Contact size above this is a palm or a thumb. Fingers measured 0.3 to 0.95, palms 1.2 to 5.
     public var maxContactSize: Double = 1.2
+    /// A contact the driver classes as a palm (class 7) and at least this elongated (major over minor axis) is the
+    /// heel of the hand, however small: 51 of the 82 slides on 2026-12-14 were such contacts at the very left edge,
+    /// 1.65-3.1 long and moving 1.5-2 mm, while deliberate slides in the recordings stayed at 1.1-1.6 (2 of 37 at
+    /// 2.2). Such a contact needs `palmActivationMillimetres` of travel instead of the usual few.
+    public var palmElongation: Double = 1.65
+    public var palmActivationMillimetres: Double = 8
     /// No slide starts this soon after the last key press. Gaps between keys while typing reached 700 ms.
     public var keyQuietMilliseconds: Double = 800
     /// A touch this close to the outer edge (share of the width) is where a typing palm brushes the pad: 92 % of the
@@ -238,6 +244,9 @@ public struct SwipeSettings: Codable, Sendable, Equatable {
     public var spotifyDirect = true
     /// Sliding sideways along the top edge moves through Spotify's song.
     public var seek = true
+    /// A seek starts only after the finger rests on the top edge for a moment (a light tick), so a pointer move
+    /// along the top, which moves at once, never seeks.
+    public var seekHold = true
     /// Share of the pad height, from the bottom edge, where a flick must start (about 22 mm). The author found 17 mm
     /// too low and 29 mm too high (2026-12-14); set on the Edges page.
     public var flickZone = 0.28
@@ -261,7 +270,7 @@ public enum TrackCommand: String, Sendable, Equatable {
 
 extension SwipeSettings {
     private enum CodingKeys: String, CodingKey {
-        case enabled, taps, nextOnRight, spotifyDirect, seek, flickZone
+        case enabled, taps, nextOnRight, spotifyDirect, seek, flickZone, seekHold
     }
 
     public init(from decoder: Decoder) throws {
@@ -273,6 +282,7 @@ extension SwipeSettings {
         spotifyDirect = c.value(.spotifyDirect, spotifyDirect)
         seek = c.value(.seek, seek)
         flickZone = c.number(.flickZone, flickZone, Self.flickZoneRange)
+        seekHold = c.value(.seekHold, seekHold)
     }
 }
 
@@ -298,6 +308,7 @@ extension GestureThresholds {
         case keyQuietMilliseconds, earlyCancelMilliseconds, edgeTypingBand, edgeTypingMilliseconds
         case peekQuietMilliseconds, peekMaxSize, peekMaxDriftMillimetres
         case restingLeadMilliseconds, restingMoveMillimetres, palmGrowthSize, palmGrowthMilliseconds
+        case palmElongation, palmActivationMillimetres
     }
 
     public init(from decoder: Decoder) throws {
@@ -321,6 +332,8 @@ extension GestureThresholds {
         restingMoveMillimetres = c.number(.restingMoveMillimetres, restingMoveMillimetres, 0.3...5)
         palmGrowthSize = c.number(.palmGrowthSize, palmGrowthSize, 1...5)
         palmGrowthMilliseconds = c.number(.palmGrowthMilliseconds, palmGrowthMilliseconds, 0...1000)
+        palmElongation = c.number(.palmElongation, palmElongation, 1.3...3)
+        palmActivationMillimetres = c.number(.palmActivationMillimetres, palmActivationMillimetres, 2...20)
     }
 }
 

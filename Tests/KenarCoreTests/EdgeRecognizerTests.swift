@@ -467,4 +467,35 @@ private func line(from a: (Double, Double), to b: (Double, Double), steps: Int =
         #expect(began(events) == .right)
         #expect(!events.contains { if case .cancelled = $0 { true } else { false } })
     }
+
+    /// One contact shaped like the heel of a hand (driver class 7, drawn out 2.4 to 1) at the very left edge.
+    private func heel(from y0: Double, to y1: Double, steps: Int = 20, start: Double = 0) -> [Frame] {
+        (0...steps).map { index in
+            let y = y0 + (y1 - y0) * Double(index) / Double(steps)
+            return Frame(
+                time: start + Double(index) * 8,
+                contacts: [Contact(id: 1, x: 0.002, y: y, size: 0.9, fingerID: 7, elongation: 2.4)],
+                sinceKeyPress: 20000)
+        }
+    }
+
+    @Test func theHeelOfAHandShiftingOnTheEdgeIsNotASlide() {
+        // Recorded 2026-12-14: such contacts moved 1.5-2 mm and changed the brightness.
+        #expect(began(run(heel(from: 0.33, to: 0.33 + 2 / 76.8))) == nil)
+    }
+
+    @Test func theHeelStillSlidesWhenItPlainlyTravels() {
+        #expect(began(run(heel(from: 0.3, to: 0.3 + 12 / 76.8))) == .left)
+    }
+
+    @Test func aRoundFingerAtTheEdgeStartsAtOnce() {
+        let frames = (0...20).map { index in
+            Frame(
+                time: Double(index) * 8,
+                contacts: [Contact(id: 1, x: 0.002, y: 0.33 + 2 / 76.8 * Double(index) / 20, size: 0.9, fingerID: 7,
+                    elongation: 1.3)],
+                sinceKeyPress: 20000)
+        }
+        #expect(began(run(frames)) == .left)
+    }
 }

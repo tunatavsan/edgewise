@@ -290,7 +290,7 @@ public struct EdgeRecognizer: Sendable {
             frame.sinceKeyPress >= thresholds.peekQuietMilliseconds,
             let waiting = tracks.values.filter({ $0.state == .candidate }).min(by: { $0.down < $1.down }),
             frame.time - waiting.down >= peekMilliseconds, let edge = waiting.edge,
-            waiting.maxSize <= thresholds.peekMaxSize,
+            waiting.maxSize <= thresholds.peekMaxSize, !palmShaped(waiting),
             abs(waiting.x - waiting.startX) * surface.widthMillimetres <= thresholds.peekMaxDriftMillimetres
         {
             tracks[waiting.id]?.peeked = true
@@ -353,7 +353,10 @@ public struct EdgeRecognizer: Sendable {
             : inset > thresholds.innerInsetMillimetres
                 ? (thresholds.innerActivationMillimetres, thresholds.innerMaxSlope)
                 : (thresholds.activationMillimetres, thresholds.maxSlope)
-        let threshold = max(needed, thresholds.activationMillimetres)
+        // The heel of the hand, resting on the edge while typing or pointing, shifts a millimetre or two: it has to
+        // travel as far as a deliberate slide plainly does.
+        let threshold = palmShaped(track)
+            ? max(needed, thresholds.palmActivationMillimetres) : max(needed, thresholds.activationMillimetres)
         // Sideways drift on the way never cuts into what the slope allows at the activation distance.
         let allowance = max(thresholds.slopeFloorMillimetres, slope * max(abs(travel), threshold))
         let reason: EdgeRejection? =
@@ -386,6 +389,11 @@ public struct EdgeRecognizer: Sendable {
     }
 
     private func palm(_ track: Track) -> Bool { track.maxSize > thresholds.maxContactSize }
+
+    /// The driver calls it a palm and it is drawn out like one.
+    private func palmShaped(_ track: Track) -> Bool {
+        track.fingerID == 7 && track.maxElongation >= thresholds.palmElongation
+    }
 
     /// Whether `other` is a real second finger for `track`. Palms, and contacts that touched down well before it and
     /// have stayed still since, are a resting hand.

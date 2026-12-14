@@ -40,7 +40,7 @@ the repository).
 | Starts in the outer band of the trackpad | 10 % of the width (about 12 mm) |
 | Moves vertically soon after touching down | 1.5 mm within 600 ms near the outer edge; 2.5 mm from 5 mm in; 4 mm from 10 mm in |
 | Goes along the edge, not across it | sideways at most 80 % of the travel near the edge, 50 % from 5 mm in, 20 % from 10 mm in |
-| Is a fingertip, not a palm or thumb | contact size up to 1.2, and not growing like a palm |
+| Is a fingertip, not a palm or thumb | contact size up to 1.2, not growing like a palm; a contact the driver calls a palm and drawn out past 1.65 to 1 needs 8 mm of travel |
 | Is alone, without a click | one moving finger (a thumb resting still is ignored), button up |
 | Is not part of typing | at least 800 ms after the last key press (1.25 s in the outermost strip) |
 
@@ -53,7 +53,7 @@ tap-to-click on, the click macOS makes from that tap is taken back, so it does n
 pointer. A flick is a straight sideways stroke of 5-40 mm starting in the lowest 28 % (about 22 mm; set on the Edges page) that is still
 moving when the finger lifts; a pointer move that comes to rest before lifting is not a flick, nor is a longer stroke.
 
-A seek starts from one finger landing in the top 14 mm (set on the Edges page; corners included: an edge slide goes up and down, a seek sideways), more than 0.75 s after the
+A seek starts from one finger landing in the top 14 mm (set on the Edges page; corners included: an edge slide goes up and down, a seek sideways) and resting there for 0.2 s until a light tick, so a pointer move along the top, which moves at once, never seeks; more than 0.75 s after the
 last key press, that goes at least 3 mm sideways and fairly straight within 0.8 s. The finger may sag as it
 goes; only a clear drop (12 mm below where it landed) lets go without seeking. Calibration widens the strip to
 where your seeks land and narrows it only for typing, taps or clicks that would seek; no touch in the author's

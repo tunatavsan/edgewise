@@ -460,6 +460,7 @@ final class Engine: @unchecked Sendable {
             swipe = BottomSwipe(thresholds: settings.thresholds, surface: surface)
             swipe.setZone(settings.swipe.flickZone)
             topSeek = TopSeek(thresholds: settings.thresholds, surface: surface)
+            topSeek.holdMilliseconds = settings.swipe.seekHold ? TopSeek().holdMilliseconds : 0
             bottomTap = BottomTap(thresholds: settings.thresholds, surface: surface)
             status = EngineStatus(
                 running: true, trackpad: pad.record.product.isEmpty ? "Trackpad" : pad.record.product,
@@ -518,6 +519,7 @@ final class Engine: @unchecked Sendable {
             bottomTap.keyQuietMilliseconds = settings.thresholds.keyQuietMilliseconds
             bottomTap.maximumContactSize = settings.thresholds.maxContactSize
             topSeek.startBand = settings.thresholds.topBand
+            topSeek.holdMilliseconds = settings.swipe.seekHold ? TopSeek().holdMilliseconds : 0
             topSeek.sideBand = settings.thresholds.band
             topSeek.maximumContactSize = settings.thresholds.maxContactSize
             // Turning the boost or the sliders off ends a boost that is on.
@@ -1209,6 +1211,14 @@ final class Engine: @unchecked Sendable {
     /// lifting sends Spotify there.
     private func take(_ event: SeekEvent) {
         switch event {
+        case .armed:
+            // The light tick that says a sideways slide now seeks; only when it would.
+            let ready = lock.withLock {
+                mode == .live && settings.enabled && settings.swipe.seek && spotifyRunning && slide == nil
+                    && scrub == nil && settings.feedback.haptics
+            }
+            guard ready, NowPlaying.snapshot.withLock({ $0 }) != nil else { return }
+            perform([.haptic(.detent)])
         case .began:
             let started = lock.withLock { () -> Scrub? in
                 guard mode == .live, settings.enabled, settings.swipe.seek, spotifyRunning, slide == nil, scrub == nil

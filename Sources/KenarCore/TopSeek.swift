@@ -3,12 +3,16 @@ import Foundation
 /// Why a sideways touch along the top edge did not become a seek. Logged, so the rule can be tuned from real use.
 public enum SeekRejection: String, Sendable, Equatable {
     case typing, button, secondFinger, palm, crooked, late
+    /// Moved before the hold that arms a seek was over: a pointer move, which starts the moment the finger lands.
+    case hurried
     /// Landed below the top strip (but within `nearBand`): logged to tune the strip. `side` is no longer given (a
     /// top corner start may seek, 2026-12-13) and stays for old logs.
     case low, side
 }
 
 public enum SeekEvent: Sendable, Equatable {
+    /// The finger rested on the strip long enough: a seek may start now (a light tick says so).
+    case armed
     /// The finger took hold: the pointer stops, the song shows.
     case began
     /// Sideways travel since the finger landed, in millimetres, right positive.
@@ -47,8 +51,14 @@ public struct TopSeek: Sendable {
     /// Other touches lower than this share of the height from the top are a thumb or palm resting, not a second
     /// finger (the author's seeks at 16:25 on 2026-12-14 were called off by one).
     public var restBand = 0.5
-    /// The seek must start this soon after the finger lands; later, it was resting there.
+    /// The seek must start this soon after it is armed; later, the finger was resting there.
     public var activationWindowMilliseconds = 800.0
+    /// The finger has to rest this long on the strip, moving less than `holdToleranceMillimetres`, before a seek can
+    /// start; 0 starts at once. A pointer move along the top is the very same stroke as a seek, but it starts moving
+    /// as the finger lands: the author's pointer moves along the top kept jumping the song (2026-12-14). Set by
+    /// `SwipeSettings.seekHold`.
+    public var holdMilliseconds = 200.0
+    public var holdToleranceMillimetres = 1.0
     /// The top edge lies under the space bar: no seek this soon after a key press.
     public var keyQuietMilliseconds = 750.0
     public var maximumContactSize: Double
@@ -65,6 +75,8 @@ public struct TopSeek: Sendable {
         var y: Double
         var active = false
         var rejection: SeekRejection?
+        /// When the hold was over; nil until then.
+        var armedAt: Double?
     }
 
     private var track: Track?
@@ -140,11 +152,23 @@ public struct TopSeek: Sendable {
                 : nil
             current.x = contact.x
             current.y = contact.y
+            if current.rejection == nil, current.armedAt == nil {
+                let moved = hypot(travel, rise)
+                if moved > holdToleranceMillimetres {
+                    current.rejection = .hurried
+                } else if frame.time - current.down >= holdMilliseconds {
+                    current.armedAt = frame.time
+                    track = current
+                    return holdMilliseconds > 0 ? [.armed] : []
+                }
+                track = current
+                return []
+            }
             if current.rejection == nil, abs(travel) >= activationMillimetres {
                 let bent = rise > straightness * abs(travel)
                 if left {
                     current.rejection = .crooked
-                } else if frame.time - current.down > activationWindowMilliseconds {
+                } else if frame.time - (current.armedAt ?? current.down) > activationWindowMilliseconds {
                     current.rejection = bent ? .crooked : .late
                 } else if bent {
                     // Not straight yet: keep watching until the window closes.
@@ -174,7 +198,7 @@ public struct TopSeek: Sendable {
             : nil
         track = Track(
             id: contact.id, down: frame.time, startX: contact.x, startY: contact.y, x: contact.x, y: contact.y,
-            rejection: rejection)
+            rejection: rejection, armedAt: holdMilliseconds > 0 ? nil : frame.time)
         return []
     }
 

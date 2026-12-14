@@ -28,7 +28,7 @@ struct CalibrationStep: Identifiable {
             symbol: "dial.low", target: 6, focus: nil),
         CalibrationStep(
             task: .seekTop, title: "Slide along the top edge",
-            instruction: "Put one finger on the top edge of the trackpad, the one nearest the keyboard, and slide it sideways, the way you would move through a song. Lift between slides.",
+            instruction: "Put one finger on the top edge of the trackpad, the one nearest the keyboard, keep it still until a light tick, then slide it sideways, the way you would move through a song. Lift between slides.",
             symbol: "arrow.left.and.right", target: 8, focus: nil),
         CalibrationStep(
             task: .flickBottom, title: "Flick along the bottom edge",
@@ -521,6 +521,11 @@ struct CalibrationPage: View {
                                 "Contacts treated as a palm above",
                                 String(format: "%.2f  (now %.2f)", result.thresholds.maxContactSize, current.maxContactSize))
                             if let gap = result.typingGap { detail("Longest pause between keys while typing", "\(Int(gap)) ms") }
+                            detail(
+                                "Palm-shaped contacts drawn out past",
+                                String(
+                                    format: "%.2f  (now %.2f)", result.thresholds.palmElongation,
+                                    current.palmElongation))
                             if let landing = result.topLanding {
                                 detail("Your seeks landed within", String(format: "%.1f mm of the top", landing))
                             }

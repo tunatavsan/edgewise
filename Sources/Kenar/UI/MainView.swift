@@ -339,6 +339,16 @@ private struct EdgesPage: View {
                                 .toggleStyle(.switch).labelsHidden()
                         }
                         PlateDivider()
+                        PlateRow(
+                            title: "Rest before seeking",
+                            caption: "Put a finger on the top edge and keep it still for a moment; a light tick says "
+                                + "a sideways slide now seeks. Moving the pointer along the top never does."
+                        ) {
+                            Toggle("Rest before seeking", isOn: $model.settings.swipe.seekHold)
+                                .toggleStyle(.switch).labelsHidden()
+                        }
+                        .disabled(!model.settings.swipe.seek)
+                        PlateDivider()
                         SteppedSliderRow(
                             title: "Seek strip",
                             caption: "How far down from the top a seek may start. Calibration may widen it to "

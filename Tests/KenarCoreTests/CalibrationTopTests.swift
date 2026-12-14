@@ -7,16 +7,22 @@ private let surface = Surface.macBookPro14
 private let width = surface.widthMillimetres
 private let height = surface.heightMillimetres
 
-/// One finger landing `landed` mm from the top, going `sideways` mm right and `down` mm down over 240 ms, then lifted.
+/// One finger landing `landed` mm from the top, resting 240 ms (the hold that arms a seek), then going `sideways` mm
+/// right and `down` mm down over 240 ms, then lifted.
 private func stroke(landed: Double, sideways: Double, down: Double = 0, x: Double = 0.4, start: Double) -> [Frame] {
-    var frames = (0...30).map { index -> Frame in
+    var frames = (0..<30).map { index -> Frame in
+        Frame(
+            time: start + Double(index) * 8, contacts: [Contact(id: 1, x: x, y: 1 - landed / height, size: 0.6)],
+            sinceKeyPress: 5000)
+    }
+    frames += (0...30).map { index -> Frame in
         let t = Double(index) / 30
         return Frame(
-            time: start + Double(index) * 8,
+            time: start + 240 + Double(index) * 8,
             contacts: [Contact(id: 1, x: x + sideways * t / width, y: 1 - (landed + down * t) / height, size: 0.6)],
             sinceKeyPress: 5000)
     }
-    frames.append(Frame(time: start + 248, contacts: []))
+    frames.append(Frame(time: start + 488, contacts: []))
     return frames
 }
 

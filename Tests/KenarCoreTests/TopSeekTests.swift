@@ -5,19 +5,26 @@ import Testing
 private let width = Surface.macBookPro14.widthMillimetres
 private let height = Surface.macBookPro14.heightMillimetres
 
-/// One finger from `from` to `to` (x, y in 0...1, y up) over `steps` frames 8 ms apart, then lifted.
+/// One finger resting at `from` for `rest` frames (the hold that arms a seek), then moving to `to` (x, y in 0...1,
+/// y up) over `steps` frames, 8 ms apart, then lifted.
 private func stroke(
     from: (Double, Double), to: (Double, Double), steps: Int = 30, start: Double = 0, sinceKeyPress: Double = 5000,
-    size: Double = 0.6
+    size: Double = 0.6, rest: Int = 30
 ) -> [Frame] {
-    var frames = (0...steps).map { index -> Frame in
-        let t = Double(index) / Double(steps)
-        return Frame(
-            time: start + Double(index) * 8,
-            contacts: [Contact(id: 1, x: from.0 + (to.0 - from.0) * t, y: from.1 + (to.1 - from.1) * t, size: size)],
+    var frames = (0..<rest).map { index -> Frame in
+        Frame(
+            time: start + Double(index) * 8, contacts: [Contact(id: 1, x: from.0, y: from.1, size: size)],
             sinceKeyPress: sinceKeyPress + Double(index) * 8)
     }
-    frames.append(Frame(time: start + Double(steps + 1) * 8, contacts: []))
+    let moving = start + Double(rest) * 8
+    frames += (0...steps).map { index -> Frame in
+        let t = Double(index) / Double(steps)
+        return Frame(
+            time: moving + Double(index) * 8,
+            contacts: [Contact(id: 1, x: from.0 + (to.0 - from.0) * t, y: from.1 + (to.1 - from.1) * t, size: size)],
+            sinceKeyPress: sinceKeyPress + Double(rest + index) * 8)
+    }
+    frames.append(Frame(time: moving + Double(steps + 1) * 8, contacts: []))
     return frames
 }
 
@@ -116,8 +123,9 @@ private func ended(_ events: [SeekEvent]) -> Double? {
 
     @Test func aSecondFingerUpTopStillCallsTheSeekOff() {
         let y = 1 - 10 / height
+        // The second finger comes once the seek runs: after the 30-frame rest and a few millimetres.
         let frames = stroke(from: (0.4, y), to: (0.4 - 20 / width, y)).enumerated().map { index, frame in
-            guard index > 10, !frame.contacts.isEmpty else { return frame }
+            guard index > 40, !frame.contacts.isEmpty else { return frame }
             return Frame(
                 time: frame.time, contacts: frame.contacts + [Contact(id: 2, x: 0.6, y: y, size: 0.6)],
                 sinceKeyPress: frame.sinceKeyPress)
@@ -226,5 +234,28 @@ private func ended(_ events: [SeekEvent]) -> Double? {
         #expect(TopSeek.seconds(forMillimetres: 10, duration: 30) == 5)
         #expect(TopSeek.seconds(forMillimetres: 10, duration: 3600) == 20)
         #expect(TopSeek.seconds(forMillimetres: -10, duration: 180) < 0)
+    }
+
+    @Test func aStrokeThatMovesAsItLandsIsAPointerMoveNotASeek() {
+        // The author's pointer moves along the top kept jumping the song (2026-12-14).
+        let events = run(stroke(from: (0.4, 0.95), to: (0.4 + 30 / width, 0.95), rest: 0))
+        #expect(!events.contains(.armed))
+        #expect(!events.contains(.began))
+        #expect(events.contains { if case .passed(.hurried, _, _) = $0 { true } else { false } })
+    }
+
+    @Test func restingArmsTheSeekBeforeItStarts() {
+        let events = run(stroke(from: (0.4, 0.95), to: (0.4 + 30 / width, 0.95)))
+        let armed = events.firstIndex(of: .armed)
+        let began = events.firstIndex(of: .began)
+        #expect(armed != nil && began != nil && armed! < began!)
+    }
+
+    @Test func withoutTheHoldAStrokeSeeksAtOnce() {
+        var seek = TopSeek()
+        seek.holdMilliseconds = 0
+        let events = stroke(from: (0.4, 0.95), to: (0.4 + 30 / width, 0.95), rest: 0).flatMap { seek.feed($0, sliding: false) }
+        #expect(!events.contains(.armed))
+        #expect(events.contains(.began))
     }
 }
