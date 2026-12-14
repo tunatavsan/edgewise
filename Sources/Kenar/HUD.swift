@@ -466,6 +466,12 @@ struct IslandFrame {
         motion.leave(quickly: quickly, time: time)
     }
 
+    /// The card's words and cover go before the plate does.
+    func fadeCard(time: TimeInterval = CACurrentMediaTime()) {
+        guard !calm else { return }
+        deck.fade(time: time)
+    }
+
     func vanish() {
         motion.vanish()
     }
@@ -1805,12 +1811,15 @@ extension HUDController {
         pauseCard(at: now)
         cardLeft = 0
         readCalm()
-        model.leave(quickly: false, time: now)
+        // The content goes first and the plate a moment after it; under Reduce Motion they go together.
+        let after = model.calm ? 0 : CardMetrics.plateAfter
+        model.fadeCard(time: now)
+        model.leave(quickly: false, time: now + after)
         stage?.run()
         // Should the frame clock not run, the panel goes all the same.
         let generation = self.generation
         cardTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(HUDSprings.leave.settlingDuration + 0.1))
+            try? await Task.sleep(for: .seconds(HUDSprings.leave.settlingDuration + after + 0.1))
             guard let self, !Task.isCancelled, generation == self.generation else { return }
             self.retire()
         }
@@ -2090,10 +2099,11 @@ extension HUDController {
                     }())
             ),
             (
-                "card-leave", false, leaveTimes,
+                "card-leave", false, leaveTimes + [0.5, 0.6],
                 { model in
                     card(CardSamples.card(0))(model)
-                    model.leave(quickly: false, time: 0)
+                    model.fadeCard(time: 0)
+                    model.leave(quickly: false, time: CardMetrics.plateAfter)
                 }
             ),
             // The island turning: the level into a card when the song changes, and back when a slide takes it.

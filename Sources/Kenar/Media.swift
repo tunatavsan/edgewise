@@ -70,9 +70,14 @@ enum Media {
 
     /// Moves Spotify's song to `seconds`. MediaRemote's seek command, addressed to Spotify; there is no media key to
     /// fall back on, so a failure is only logged. False when Spotify is not open or MediaRemote is missing.
-    @MainActor @discardableResult static func seek(to seconds: Double) -> Bool {
+    /// `failed` runs on the main thread when Spotify turns the seek away twice.
+    @MainActor @discardableResult static func seek(to seconds: Double, failed: @escaping @MainActor () -> Void = {})
+        -> Bool
+    {
         guard spotifyOpen() else { return false }
-        return Remote.seek(to: seconds, in: spotify)
+        return Remote.seek(to: seconds, in: spotify) {
+            DispatchQueue.main.async { MainActor.assumeIsolated { failed() } }
+        }
     }
 
     @MainActor static func spotifyOpen() -> Bool {
@@ -219,12 +224,24 @@ enum Media {
         }
 
         /// MRMediaRemoteCommandSeekToPlaybackPosition, with the position under kMRMediaRemoteOptionPlaybackPosition.
-        static func seek(to seconds: Double, in bundle: String) -> Bool {
+        static func seek(to seconds: Double, in bundle: String, failed: @escaping @Sendable () -> Void) -> Bool {
             guard let sendToApp, let key = positionKey else { return false }
-            let options = [key: NSNumber(value: max(seconds, 0))] as CFDictionary
-            let accepted = sendToApp(24, options, localOrigin?(), bundle as CFString, 0, queue) { error, _ in
-                if error != 0 {
-                    mediaLog.error("MediaRemote could not deliver the seek to Spotify (\(error))")
+            let position = max(seconds, 0)
+            let accepted = sendToApp(
+                24, [key: NSNumber(value: position)] as CFDictionary, localOrigin?(), bundle as CFString, 0, queue
+            ) { error, _ in
+                guard error != 0 else { return }
+                // Spotify turned two of the author's seeks away with 18 (2026-12-14): once more, then say so.
+                queue.asyncAfter(deadline: .now() + 0.25) {
+                    let options = [key: NSNumber(value: position)] as CFDictionary
+                    _ = sendToApp(24, options, localOrigin?(), bundle as CFString, 0, queue) { again, _ in
+                        if again == 0 {
+                            mediaLog.info("MediaRemote delivered the seek on the second try (first \(error))")
+                        } else {
+                            mediaLog.error("MediaRemote could not deliver the seek to Spotify (\(error), then \(again))")
+                            failed()
+                        }
+                    }
                 }
             }
             return accepted != 0

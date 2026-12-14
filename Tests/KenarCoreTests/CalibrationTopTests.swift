@@ -32,15 +32,15 @@ private func recording(_ task: CalibrationTask, _ strokes: [(landed: Double, sid
 
 @Suite struct CalibrationTopTests {
     @Test func theTopStripReachesWhereTheUsersSeeksLand() {
-        // Seeks landing 13-14 mm down: past the standard 12 mm strip.
-        let seeks = recording(.seekTop, (0..<6).map { (13 + Double($0) * 0.2, 20, 0) })
+        // Seeks landing 23.5-24.5 mm down: past the standard 23 mm strip.
+        let seeks = recording(.seekTop, (0..<6).map { (23.5 + Double($0) * 0.2, 20, 0) })
         let result = CalibrationAnalysis.analyse([seeks], surface: surface)
         let band = result.thresholds.topBand * height
-        #expect(band >= 14.5 && band <= 15.4)
+        #expect(band >= 25 && band <= 26.2, "band \(band)")
         #expect(result.seekScore?.slidesCaught == 6)
         #expect(result.seekScore?.falseStarts == 0)
         #expect(result.defaultSeekScore?.slidesCaught == 0)
-        #expect(abs((result.topLanding ?? 0) - 14) < 0.3)
+        #expect(abs((result.topLanding ?? 0) - 24.5) < 0.3)
     }
 
     @Test func seeksLandingHighDoNotNarrowTheStrip() {

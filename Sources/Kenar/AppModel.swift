@@ -92,7 +92,13 @@ import ServiceManagement
             case .scrubbing(let target):
                 position = target
             case .seek(let target):
-                Media.seek(to: target)
+                let before = NowPlaying.snapshot.withLock { $0 }?.position(at: ProcessInfo.processInfo.systemUptime)
+                Media.seek(to: target) { [weak self] in
+                    // Spotify did not take it: the card goes back to where the song still is.
+                    guard let self, let before else { return }
+                    NowPlaying.shared.noteSeek(to: before)
+                    if let card = NowPlaying.shared.card(at: before) { self.hud.showScrub(card) }
+                }
                 NowPlaying.shared.noteSeek(to: target)
                 position = target
             case .cancelled(let start):

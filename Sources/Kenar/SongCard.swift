@@ -41,6 +41,15 @@ enum CardMetrics {
     static let travel: CGFloat = 22
     static let swapBlur: CGFloat = 10
     static let lag = 0.035
+    /// A card coming up on its own (the song changed while nothing was on show): the plate comes first, the cover
+    /// comes into focus `coverLead` after it, and the words rise `rise` points into place `wordsLead` after it.
+    static let coverLead = 0.05
+    static let wordsLead = 0.08
+    static let rise: CGFloat = 7
+    /// The card going: its words drift `lift` points up and dissolve, the cover after them, and the plate
+    /// dissolves `plateAfter` later, so it is never seen leaving with half its content.
+    static let lift: CGFloat = -5
+    static let plateAfter = 0.12
     /// Songs on the deck at most: the one on show and two still dissolving, for flicks faster than a change.
     static let depth = 3
     /// The cover's own colour, as light over the glass around it.
@@ -78,6 +87,12 @@ enum CardSprings {
     /// One song's cover and words going out and the next one's coming in: critically damped, so they glide to rest
     /// and never wobble about it.
     static let swap = Spring(response: 0.4, dampingRatio: 1)
+    /// The cover and the words of a card coming up on its own: the words settle with a hint of give, like a live
+    /// activity; the cover does not move, so it needs none.
+    static let arriveWords = Spring(response: 0.42, dampingRatio: 0.82)
+    static let arriveCover = Spring(response: 0.38, dampingRatio: 1)
+    /// The words and the cover going before the plate.
+    static let depart = Spring(response: 0.26, dampingRatio: 1)
     /// A cover arriving over its placeholder.
     static let cover = Spring(response: 0.4, dampingRatio: 1)
     /// The meter rising for play and folding away for a pause; it bounces once.
@@ -136,6 +151,9 @@ struct CardDeck {
         var leave = 0.0
         var from: CGFloat = 0
         var to: CGFloat = 0
+        /// Points below its place it comes in from, and points below (negative: above) it goes out to.
+        var rise: CGFloat = 0
+        var lift: CGFloat = 0
     }
 
     struct Song {
@@ -161,11 +179,14 @@ struct CardDeck {
         var leave = SpringValue()
         var from: CGFloat = 0
         var to: CGFloat = 0
+        var rise: CGFloat = 0
+        var lift: CGFloat = 0
 
         var isLeaving: Bool { leave.target > 0 }
 
         func at(_ time: TimeInterval) -> Passage {
-            Passage(enter: enter.value(at: time), leave: leave.value(at: time), from: from, to: to)
+            Passage(
+                enter: enter.value(at: time), leave: leave.value(at: time), from: from, to: to, rise: rise, lift: lift)
         }
 
         func isSettled(at time: TimeInterval) -> Bool {
@@ -177,16 +198,22 @@ struct CardDeck {
         }
 
         /// In from `side`, starting `lag` after `time`.
-        mutating func arrive(from side: CGFloat, with spring: Spring, time: TimeInterval, lag: TimeInterval) {
+        mutating func arrive(
+            from side: CGFloat, rise: CGFloat = 0, with spring: Spring, time: TimeInterval, lag: TimeInterval
+        ) {
             from = side
+            self.rise = rise
             enter.set(0)
             enter.aim(at: 1, with: spring, time: time + lag)
         }
 
         /// Out towards `side`, starting `lag` after `time`, from wherever it is: a way in still under way stops
         /// where it has got to, so nothing jumps and nothing turns back into view.
-        mutating func depart(towards side: CGFloat, with spring: Spring, time: TimeInterval, lag: TimeInterval) {
+        mutating func depart(
+            towards side: CGFloat, lift: CGFloat = 0, with spring: Spring, time: TimeInterval, lag: TimeInterval
+        ) {
             to = side
+            self.lift = lift
             enter.set(enter.value(at: time))
             leave.aim(at: 1, with: spring, time: time + lag)
         }
@@ -225,6 +252,15 @@ struct CardDeck {
         meter.isSettled(at: time) && songs.allSatisfy { $0.isSettled(at: time) }
     }
 
+    /// The card is going: the words drift up and dissolve, then the cover, before the plate itself goes.
+    mutating func fade(time: TimeInterval) {
+        guard let index = songs.indices.last, !songs[index].art.isLeaving else { return }
+        songs[index].cover.set(songs[index].cover.value(at: time))
+        songs[index].playing.set(songs[index].playing.value(at: time))
+        songs[index].text.depart(towards: 0, lift: CardMetrics.lift, with: CardSprings.depart, time: time, lag: 0)
+        songs[index].art.depart(towards: 0, with: CardSprings.depart, time: time, lag: CardMetrics.lag)
+    }
+
     /// Puts a card on the deck. `replacing` is true while a card is on show: another song then takes its place,
     /// and the one on show goes. `age` is how long ago the card's report was made.
     mutating func receive(
@@ -234,7 +270,9 @@ struct CardDeck {
         let state = card.playing ? 1.0 : 0
         let toggle = calm ? settle : CardSprings.playing
         songs.removeAll { $0.isGone(at: time) }
-        if var shown = songs.last, shown.face.card.id == card.id, replacing || shown.face.card.stamp == card.stamp {
+        if var shown = songs.last, !shown.art.isLeaving, shown.face.card.id == card.id,
+            replacing || shown.face.card.stamp == card.stamp
+        {
             // The song on show, or the card a slide interrupted coming back: a cover arriving, a pause, a resume.
             // It changes where it is.
             let arriving = shown.face.cover == nil && card.artwork != nil
@@ -261,6 +299,14 @@ struct CardDeck {
             case .changed, .next, .previous:
                 next.playing.set(state)
                 meter.set(state)
+                // Another song, with nothing on show: the plate comes up, then the cover comes into focus and the
+                // words rise into place under it.
+                if !calm {
+                    next.art.arrive(from: 0, with: CardSprings.arriveCover, time: time, lag: CardMetrics.coverLead)
+                    next.text.arrive(
+                        from: 0, rise: CardMetrics.rise, with: CardSprings.arriveWords, time: time,
+                        lag: CardMetrics.wordsLead)
+                }
             }
             songs = [next]
             return
@@ -312,6 +358,7 @@ struct SongCardPainter {
     /// Where a song's cover or words are drawn at one instant, and how clearly.
     private struct Pose {
         var offset: CGFloat = 0
+        var drop: CGFloat = 0
         var opacity = 1.0
         var blur: CGFloat = 0
     }
@@ -342,7 +389,16 @@ struct SongCardPainter {
         let baseline = zip(songs, row).reduce(CGFloat(0)) { sum, pair in
             sum + CGFloat(pair.1) * words(pair.0.face, in: context, art: art).baseline
         }
-        draw(Pose(opacity: share), haze: haze, in: &context) { still in
+        // What belongs to the card comes and goes with the words of a card coming up or going on its own, so the
+        // progress line and the meter never show ahead of the title or linger after it.
+        let along: Double = {
+            guard !calm, songs.count == 1, let way = songs.last?.text else { return 1 }
+            var share = 1.0
+            if way.rise != 0 { share *= ramp(min(max(way.enter, 0), 1), 0.08, 0.6) }
+            if way.lift != 0 { share *= 1 - ramp(min(max(way.leave, 0), 1), 0, 0.6) }
+            return share
+        }()
+        draw(Pose(opacity: share * along), haze: haze, in: &context) { still in
             paintMeter(playing: deck.meter, in: &still, right: box.maxX - CardMetrics.trailing, baseline: baseline)
             paintProgress(
                 songs, weights: row, in: &still, from: art.maxX + CardMetrics.textGap,
@@ -363,6 +419,7 @@ struct SongCardPainter {
         var pose = Pose(opacity: share * coming * (1 - going))
         guard !calm else { return pose }
         pose.offset = CardMetrics.travel * (way.from * CGFloat(1 - enter) + way.to * CGFloat(leave))
+        pose.drop = way.rise * CGFloat(1 - way.enter) + way.lift * CGFloat(leave)
         pose.blur = CardMetrics.swapBlur * CGFloat(max(1 - ramp(enter, 0.1, 0.85), going))
         return pose
     }
@@ -384,12 +441,12 @@ struct SongCardPainter {
         let opacity = pose.opacity
         guard opacity > 0.01 else { return }
         let blur = max(haze, pose.blur)
-        if opacity > 0.999, blur < 0.05, abs(pose.offset) < 0.01 { return content(&context) }
+        if opacity > 0.999, blur < 0.05, abs(pose.offset) < 0.01, abs(pose.drop) < 0.01 { return content(&context) }
         var layer = context
         layer.opacity = opacity
         if blur > 0.05 { layer.addFilter(.blur(radius: blur)) }
         layer.drawLayer { inner in
-            inner.translateBy(x: pose.offset, y: 0)
+            inner.translateBy(x: pose.offset, y: pose.drop)
             content(&inner)
         }
     }

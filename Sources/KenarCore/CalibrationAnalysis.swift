@@ -109,7 +109,7 @@ public enum CalibrationAnalysis {
         return score
     }
 
-    /// Deliberate top-edge strokes (one finger, at least 8 mm sideways, landing in the top 30 %) that seek, and other
+    /// Deliberate top-edge strokes (one finger, at least 8 mm sideways, landing in the top 40 %) that seek, and other
     /// touches that would start one. A started seek counts as a false one even when it is called off later: the
     /// pointer already stopped.
     public static func seekScore(_ recordings: [CalibrationRecording], thresholds: GestureThresholds, surface: Surface)
@@ -143,7 +143,7 @@ public enum CalibrationAnalysis {
     /// Where a deliberate top-edge stroke landed, as a share of the height from the top; nil for anything else.
     static func landing(_ sequence: [Frame], surface: Surface) -> Double? {
         guard let first = sequence.first?.contacts.first, sequence.allSatisfy({ $0.contacts.count <= 1 }),
-            !sequence.contains(where: \.buttonDown), 1 - first.y <= 0.3
+            !sequence.contains(where: \.buttonDown), 1 - first.y <= 0.4
         else { return nil }
         let xs = sequence.compactMap { $0.contacts.first(where: { $0.id == first.id })?.x }
         guard let low = xs.min(), let high = xs.max(), (high - low) * surface.widthMillimetres >= 8 else { return nil }
@@ -161,7 +161,8 @@ public enum CalibrationAnalysis {
         guard landings.count >= 3, let high = percentile(landings, 0.9) else { return (base.topBand, nil) }
         let step = 0.5 / surface.heightMillimetres
         let widest = clamp(
-            max(high + 1.5 / surface.heightMillimetres, GestureThresholds().topBand), GestureThresholds.minimumTopBand, 0.2)
+            max(high + 1.5 / surface.heightMillimetres, GestureThresholds().topBand), GestureThresholds.minimumTopBand,
+            GestureThresholds.maximumTopBand)
         var best = (band: base.topBand, rank: Int.min)
         var band = widest
         while band >= GestureThresholds.minimumTopBand - 1e-9 {

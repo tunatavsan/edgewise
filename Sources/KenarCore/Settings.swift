@@ -20,10 +20,14 @@ public enum HapticStrength: String, Codable, Sendable, CaseIterable {
 public struct GestureThresholds: Codable, Sendable, Equatable {
     /// Share of the trackpad width on each side where a slide has to start.
     public var band: Double = 0.10
-    /// Share of the trackpad height, from the top edge, where a seek has to start (about 12 mm by default; the
-    /// calibration widens it to where the user's finger lands and narrows it only for touches that would seek by
-    /// mistake). The author's seeks landed 5-12 mm down in use (2026-12-13), lower than in calibration.
-    public var topBand: Double = 0.16
+    /// Share of the trackpad height, from the top edge, where a seek has to start (about 23 mm by default; the
+    /// calibration widens it, up to 26 mm, to where the user's finger lands and narrows it only for touches that
+    /// would seek by mistake). A finger against the top edge has its centre well below it: the author's seeks landed
+    /// 5-21 mm down in use (2026-12-13), lower than in calibration. A seek only takes hold while Spotify plays a song
+    /// it has told Kenar about, so with no music the strip leaves the pointer alone.
+    public var topBand: Double = 0.30
+    /// The widest top strip calibration may choose (about 26 mm).
+    public static let maximumTopBand = 0.34
     /// The narrowest top strip: below this, ordinary seeks miss it. A stored value under it came from the first
     /// calibration, which narrowed the strip for sideways pointer moves (2026-12-13), and is replaced by the default.
     public static let minimumTopBand = 0.10
@@ -293,7 +297,7 @@ extension GestureThresholds {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         band = c.number(.band, band, 0.03...0.2)
-        let storedTop = c.number(.topBand, topBand, 0.04...0.2)
+        let storedTop = c.number(.topBand, topBand, 0.04...Self.maximumTopBand)
         topBand = storedTop < Self.minimumTopBand - 1e-9 ? topBand : storedTop
         activationMillimetres = c.number(.activationMillimetres, activationMillimetres, 0.5...6)
         activationWindowMilliseconds = c.number(.activationWindowMilliseconds, activationWindowMilliseconds, 200...2000)

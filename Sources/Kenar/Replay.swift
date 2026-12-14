@@ -105,7 +105,7 @@ enum Replay {
             seekTotals = (seekTotals.started + seeking.started, seekTotals.passed + seeking.passed)
         }
         // Seeks that would have been applied at a few strip widths: none of these steps is a seek, so any is false.
-        let widths = [0.075, 0.10, 0.13, 0.16, 0.20].map { band -> String in
+        let widths = [0.075, 0.10, 0.13, 0.16, 0.20, 0.23, 0.26, 0.30, 0.34].map { band -> String in
             let applied = byStep.values.reduce(0) { $0 + seeks($1, surface: surface, band: band).applied }
             return "\(String(format: "%.1f", band * surface.heightMillimetres)) mm \(applied)"
         }

@@ -53,11 +53,11 @@ tap-to-click on, the click macOS makes from that tap is taken back, so it does n
 pointer. A flick is a straight sideways stroke in the lowest 22 % that is still moving when the finger lifts; a
 pointer move that comes to rest before lifting is not a flick.
 
-A seek starts from one finger landing in the top 12 mm, away from the side edges, more than 1.25 s after the
+A seek starts from one finger landing in the top 23 mm (corners included: an edge slide goes up and down, a seek sideways), more than 1.25 s after the
 last key press, that goes at least 3 mm sideways and fairly straight within 0.8 s. The finger may sag as it
 goes; only a clear drop (12 mm below where it landed) lets go without seeking. Calibration widens the strip to
 where your seeks land and narrows it only for typing, taps or clicks that would seek; no touch in the author's
-recordings would have seeked with a strip up to 15 mm.
+recordings would have seeked with a strip up to 26 mm.
 
 ## Requirements
 

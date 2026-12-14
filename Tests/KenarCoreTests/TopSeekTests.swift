@@ -67,11 +67,11 @@ private func ended(_ events: [SeekEvent]) -> Double? {
     }
 
     @Test func aTouchLowerDownIsNotASeek() {
-        let events = run(stroke(from: (0.4, 0.8), to: (0.4 + 30 / width, 0.8)))
+        let events = run(stroke(from: (0.4, 0.65), to: (0.4 + 30 / width, 0.65)))
         #expect(!events.contains(.began))
         // Logged with where it landed, to tune the strip.
         #expect(events.contains { event in
-            if case .passed(.low, _, let landed) = event { abs(landed - 0.2 * height) < 0.1 } else { false }
+            if case .passed(.low, _, let landed) = event { abs(landed - 0.35 * height) < 0.1 } else { false }
         })
     }
 
@@ -79,9 +79,59 @@ private func ended(_ events: [SeekEvent]) -> Double? {
         #expect(run(stroke(from: (0.4, 0.5), to: (0.4 + 30 / width, 0.5))).isEmpty)
     }
 
-    @Test func theSideEdgesBelongToTheEdgeSlides() {
-        let events = run(stroke(from: (0.03, 0.97), to: (0.03 + 30 / width, 0.97)))
-        #expect(!events.contains(.began))
+    @Test func aSidewaysSlideFromATopCornerSeeks() {
+        // Recorded 2026-12-13 21:25: landed 11.6 mm down in the top right corner (the volume edge's strip) and went
+        // 51 mm left. An edge slide goes up and down, so this one is the seek's.
+        let y = 1 - 11.6 / height
+        let events = run(stroke(from: (0.97, y), to: (0.97 - 51 / width, y)))
+        #expect(events.contains(.began))
+        #expect(abs((ended(events) ?? 0) + 51) < 1)
+    }
+
+    @Test func aFingerThatRollsAsItLandsThenRunsStraightSeeks() {
+        // 2.5 mm down over the first 3 mm sideways (bent, at that point), then 17 mm level.
+        let y = 1 - 11.8 / height
+        var frames = stroke(from: (0.4, y), to: (0.4 + 3 / width, y - 2.5 / height), steps: 5)
+        frames.removeLast()
+        frames += stroke(
+            from: (0.4 + 3 / width, y - 2.5 / height), to: (0.4 + 20 / width, y - 2.5 / height), steps: 20, start: 48
+        ).dropFirst()
+        let events = run(frames)
+        #expect(events.contains(.began))
+    }
+
+    @Test func aThumbRestingLowDoesNotCallTheSeekOff() {
+        // 2026-12-14 16:25: seeks called off by a second touch. A thumb resting near the bottom is not a finger.
+        let y = 1 - 10 / height
+        let frames = stroke(from: (0.4, y), to: (0.4 - 20 / width, y)).enumerated().map { index, frame in
+            guard index > 3, !frame.contacts.isEmpty else { return frame }
+            return Frame(
+                time: frame.time, contacts: frame.contacts + [Contact(id: 2, x: 0.3, y: 0.1, size: 0.9)],
+                sinceKeyPress: frame.sinceKeyPress)
+        }
+        let events = run(frames)
+        #expect(events.contains(.began))
+        #expect(ended(events) != nil)
+    }
+
+    @Test func aSecondFingerUpTopStillCallsTheSeekOff() {
+        let y = 1 - 10 / height
+        let frames = stroke(from: (0.4, y), to: (0.4 - 20 / width, y)).enumerated().map { index, frame in
+            guard index > 10, !frame.contacts.isEmpty else { return frame }
+            return Frame(
+                time: frame.time, contacts: frame.contacts + [Contact(id: 2, x: 0.6, y: y, size: 0.6)],
+                sinceKeyPress: frame.sinceKeyPress)
+        }
+        let events = run(frames)
+        #expect(events.contains(.cancelled))
+        #expect(ended(events) == nil)
+    }
+
+    @Test func aSeekLandingTwentyOneMillimetresDownSeeks() {
+        // Recorded 2026-12-13 21:27: landed 20.5 mm down, 20 mm sideways.
+        let y = 1 - 20.5 / height
+        let events = run(stroke(from: (0.5, y), to: (0.5 - 20 / width, y)))
+        #expect(events.contains(.began))
     }
 
     @Test func aPointerMoveDownwardsFromTheTopIsNotASeek() {
@@ -136,7 +186,7 @@ private func ended(_ events: [SeekEvent]) -> Double? {
         let last = frames.last!
         frames.append(
             Frame(
-                time: last.time + 8, contacts: last.contacts + [Contact(id: 2, x: 0.6, y: 0.5, size: 0.6)],
+                time: last.time + 8, contacts: last.contacts + [Contact(id: 2, x: 0.6, y: 0.7, size: 0.6)],
                 sinceKeyPress: 5000))
         let events = run(frames)
         #expect(events.contains(.cancelled))
