@@ -12,6 +12,8 @@ final class TapClickGuard: @unchecked Sendable {
     private var tap: CFMachPort?
     /// Guard thread only: the mouse-up of a click taken back is taken back too, if it comes this soon.
     private var swallowUpUntil = 0.0
+    /// Guard thread only: buttons whose press the calibration shield held back, so their release is held back too.
+    private var shieldedButtons: Set<CGEventType.RawValue> = []
     private var started = false
     private var refreshTimer: DispatchSourceTimer?
 
@@ -52,7 +54,10 @@ final class TapClickGuard: @unchecked Sendable {
 
     private func makeTap() -> CFMachPort? {
         guard AXIsProcessTrusted() else { return nil }
-        let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
+        let types: [CGEventType] = [
+            .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+        ]
+        let mask = types.reduce(0) { $0 | (1 << $1.rawValue) }
         return CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: CGEventMask(mask),
@@ -72,6 +77,19 @@ final class TapClickGuard: @unchecked Sendable {
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+        // During a calibration step a press outside the Kenar window, and its release, go nowhere.
+        switch type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            if CalibrationShield.holds(event.location) {
+                shieldedButtons.insert(type.rawValue)
+                return nil
+            }
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            let down: CGEventType = type == .leftMouseUp ? .leftMouseDown : type == .rightMouseUp ? .rightMouseDown : .otherMouseDown
+            if shieldedButtons.remove(down.rawValue) != nil { return nil }
+        default:
+            break
+        }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }

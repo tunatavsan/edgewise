@@ -72,6 +72,9 @@ import SwiftUI
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// A calibration step keeps the window: its Cancel button ends it.
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !CalibrationShield.isUp }
+
     func windowWillClose(_ notification: Notification) {
         // Dropping the view tree ends a calibration in progress and stops the live views; reopening rebuilds it.
         window?.contentView = nil

@@ -95,6 +95,7 @@ struct CalibrationStep: Identifiable {
         recordings = [:]
         keyPresses = []
         engine.setMode(.recording)
+        CalibrationShield.raise()
         go(to: 0)
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -119,6 +120,7 @@ struct CalibrationStep: Identifiable {
         timer = nil
         removeKeyMonitor()
         engine.setMode(.live)
+        CalibrationShield.lower()
     }
 
     func redo() {
@@ -177,6 +179,7 @@ struct CalibrationStep: Identifiable {
     }
 
     private func tick() {
+        CalibrationShield.beat()
         guard let step = currentStep else { return }
         let frames = engine.drainRecorded()
         guard !frames.isEmpty else { return }
