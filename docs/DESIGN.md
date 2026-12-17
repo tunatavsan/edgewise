@@ -103,7 +103,7 @@ in the inspector, with three exceptions that are deliberate:
 - The thirty-odd gesture thresholds are tuned by Calibrate, not by hand. Only the edge width is shown, as the edge
   zone's size in the inspector. Advanced has **Reset…** to put them back to their defaults.
 - `media.skipChoices` is a constant list, not a user setting.
-- `appearance.position` is not shown: the edge-mapped HUD puts every part at its own edge and does not read it.
+- `appearance.position` is not shown: the HUD is one island just above the Dock and does not read it.
 
 ## Tokens
 

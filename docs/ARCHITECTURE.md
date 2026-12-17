@@ -32,7 +32,7 @@ Sources/
     Platform/       Trackpad input, haptics, pointer, event taps, system actions, permissions
     Levels/         Audio output, display brightness, the XDR boost, the level controller
     Media/          The now-playing helper's host, media keys as a last resort
-    HUD/            The edge-mapped glass HUD: timeline, motion tracks, surfaces, views, overlay controller
+    HUD/            The glass HUD island above the Dock: timeline, motion tracks, surfaces, views, overlay controller
     UI/             The window (Gestures, Calibrate, Settings), the trackpad drawing, the design tokens
     Calibration/    The calibration controller
     App/            main.swift and the engine that composes the modules
