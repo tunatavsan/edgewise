@@ -182,6 +182,8 @@ struct HUDScreen: Equatable {
     private static var seen: [CGDirectDisplayID: CGFloat] = [:]
     /// Screens with a read under way, so reads never pile up.
     private static var reading: Set<CGDirectDisplayID> = []
+    /// The smallest height Magic Dock's window has had: its size while the dock is hidden.
+    private static var magicRest: CGFloat = 0
 
     /// The last height seen on `screen`: how far a bar of another app reaches up from its bottom edge; 0 when there
     /// is none.
@@ -197,12 +199,14 @@ struct HUDScreen: Equatable {
         reading.insert(display)
         let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?
             .processIdentifier
+        let rest = magicRest
         Task.detached(priority: .userInitiated) {
-            let bars = measure(frame: place.frame, primaryTop: place.primaryTop)
+            let bars = measure(frame: place.frame, primaryTop: place.primaryTop, magicRest: rest)
             let shown = dock.map { dockReach(pid: $0, frame: place.frame, primaryTop: place.primaryTop) } ?? 0
-            let height = max(bars, shown)
+            let height = max(bars.reach, shown)
             await MainActor.run {
                 reading.remove(display)
+                if let magic = bars.magicWindow, magic > 0 { magicRest = magicRest == 0 ? magic : min(magicRest, magic) }
                 seen[display] = height
                 done(height)
             }
@@ -258,13 +262,18 @@ struct HUDScreen: Equatable {
 
     /// `frame` is the screen's, `primaryTop` the top of the primary display, both in AppKit coordinates. Safe off the
     /// main thread: it reads only the window list.
-    nonisolated private static func measure(frame: CGRect, primaryTop: CGFloat) -> CGFloat {
+    /// Magic Dock is read on its own terms (`ReplacementDock`): its window says whether its dock shows, its settings
+    /// how tall the dock is. `magicWindow` is that window's height, to learn its size at rest.
+    nonisolated private static func measure(
+        frame: CGRect, primaryTop: CGFloat, magicRest: CGFloat
+    ) -> (reach: CGFloat, magicWindow: CGFloat?) {
         guard
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]]
-        else { return 0 }
+        else { return (0, nil) }
         let own = ProcessInfo.processInfo.processIdentifier
         var reach: CGFloat = 0
+        var magicWindow: CGFloat?
         for window in windows {
             // The system's Dock is in the visible frame already; the window server's own windows are not bars.
             let owner = window[kCGWindowOwnerName as String] as? String
@@ -277,6 +286,20 @@ struct HUDScreen: Equatable {
             // Window bounds measure from the primary display's top edge, y down.
             let rect = CGRect(
                 x: flipped.minX, y: primaryTop - flipped.maxY, width: flipped.width, height: flipped.height)
+            if owner == ReplacementDock.magicDockOwner {
+                guard rect.minY - frame.minY < 40, rect.minY >= frame.minY - 4, rect.width >= frame.width / 3,
+                    rect.intersects(frame)
+                else { continue }
+                magicWindow = max(magicWindow ?? 0, rect.height)
+                let settings = magicDockSettings()
+                guard settings?.bottom ?? true else { continue }
+                let shows =
+                    !(settings?.hides ?? true)
+                    || ReplacementDock.shows(
+                        windowHeight: rect.height, restHeight: magicRest, screenHeight: frame.height)
+                if shows { reach = max(reach, ReplacementDock.reach(iconSize: settings?.iconSize)) }
+                continue
+            }
             // A bar along the bottom: it may float a little above the edge, like the Dock does.
             guard rect.minY - frame.minY < 40, rect.minY >= frame.minY - 4, rect.width >= frame.width / 3,
                 rect.height < frame.height * 0.4,
@@ -284,6 +307,15 @@ struct HUDScreen: Equatable {
             else { continue }
             reach = max(reach, rect.maxY - frame.minY)
         }
-        return reach
+        return (reach, magicWindow)
+    }
+
+    /// Magic Dock's dock settings, as it stores them; nil when they cannot be read.
+    nonisolated private static func magicDockSettings() -> ReplacementDock.Settings? {
+        guard
+            let text = CFPreferencesCopyAppValue(
+                "dockSettings" as CFString, ReplacementDock.magicDockDomain as CFString) as? String
+        else { return nil }
+        return ReplacementDock.Settings(dockSettings: text)
     }
 }

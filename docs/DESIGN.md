@@ -228,7 +228,9 @@ away from the island is window placement's outline on the screen, where the wind
 
 **Place.** Centred across the screen; its bottom stands 14 pt above the top of the Dock (the visible frame's bottom), or
 above a replacement dock along the bottom edge while it shows. With the Dock hidden, its bottom is 44 pt from the
-screen's bottom. It grows upward from that line. A replacement dock shows and hides with the pointer, so `BottomBar`
+screen's bottom. It grows upward from that line. A replacement dock shows and hides with the pointer. Magic Dock keeps
+one window along the bottom either way (198 pt hidden, 640 pt shown on a 1169 pt screen), so its window says only
+whether it shows, and its height comes from its icon size (`ReplacementDock`: icons + 24 pt). `BottomBar`
 reads the window list off the main thread as the island comes up (the answer arrives before the island has faded in, and
 it is simply put there) and every 0.2 s while it stands; when the dock comes or goes, the island springs to its new line
 (`islandMorph`).
