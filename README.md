@@ -1,146 +1,200 @@
 # Kenar
 
-Slide along the edges of your Mac's trackpad to change the volume and the screen brightness, tap or flick the
-bottom edge to control music, and slide along the top edge to move through the song. *Kenar* is Turkish for *edge*.
+*Kenar* is Turkish for *edge*. Kenar is a menu bar app for macOS that turns the edges of your MacBook's trackpad into
+controls: slide along the right edge for volume and the left edge for brightness (all the way into the XDR panel's extra
+headroom), tap or flick along the bottom edge to control whatever is playing, rest a finger on the top edge and slide
+to switch apps, double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
+haptic and a small glass display above the Dock, and every gesture can be bound to something else.
 
-- **Right edge: volume.** Steps of 5, each with a light haptic tick on the trackpad; a firmer one at 25, 50
-  and 75 and at either end.
-- **Left edge: brightness.** Smooth, with soft magnetic stops at 100, 200, 300 and 400 nits; the reading counts
-  in fifties. A quick, short flick jumps straight to the next stop, 200, 400, 600 nits and, on an XDR display,
-  on to 800, 1000, 1200, 1400 and 1600, without showing anything in between.
-- **Extra brightness on XDR displays.** At the top of the normal range the slide meets a wall: it stretches and
-  springs back, so you never pass it by accident. Lift the finger, put it back and push on deliberately, and it
-  snaps through to the panel's extra headroom, up to 1600 nits on a MacBook Pro's Liquid Retina XDR display.
-  It turns itself off on battery below 20 %, when the Mac runs hot, on sleep and on lock, and stays out of the
-  way when another app (BetterDisplay's XDR mode, for one) already boosts the panel.
-- **Bottom edge: music.** Tap to play or pause; flick right for the next song, left for the previous one. While
-  Spotify is open the command goes straight to Spotify, so a paused video in a browser tab does not catch it.
-- **Top edge: seek.** Slide sideways along the very top of the trackpad to move through the song Spotify is
-  playing; the card shows where you are, with a tick every 10 seconds. Lift to go there, or move down off the
-  edge to call it off. Kenar learns the song's position from Spotify's own notifications, so after Kenar starts
-  it knows the song once Spotify changes song, pauses or resumes.
-- **Speed-aware.** Slow is precise, a fast slide covers more ground.
-- **Headphone limit.** With headphones on, volume stops at 70; push again to go past it.
-- **Its own level display.** A small dark glass capsule above the Dock (or in the middle of the screen) with
-  the level, and the brightness in nits. When Spotify changes song it turns into a card with the cover, title
-  and artist. It never takes focus or clicks. The keyboard's volume and brightness keys show it too.
-- **Calibration.** A couple of minutes of ordinary touches (slides, taps, clicks, drags, typing, scrolling) tune
-  the detector to your hands; you see how well it separates slides from everything else before you apply it.
-- **Menu bar app** with a main window: live trackpad view, status, settings and calibration.
+![The overview page: a live drawing of the trackpad with every zone, and the recent gestures](docs/images/overview-dark.png)
 
-## How a slide is told apart from everything else
+## What it does
 
-Recorded sessions decide the standard values: replayed through the detector, they caught 39 of 42 deliberate
-slides, and of 77 taps, clicks, drags, typing palms, resting thumbs and two-finger scrolls one started a slide.
-`Kenar --replay=<frames.jsonl>` repeats that check on a recording (the recordings themselves are not part of
-the repository).
+| Where | Gesture | Default |
+|---|---|---|
+| Right edge | Slide up or down | Volume, in steps of 5 %, with a light tick per step and a firmer one at 25, 50 and 75 % |
+| Left edge | Slide up or down | Brightness, settling softly on 100, 200, 300 and 400 nits |
+| Left edge, at the top of the range | Pull past the wall | Extra brightness on an XDR panel, up to 1600 nits |
+| Left edge | Short, quick flick | Jumps straight to the next brightness stop (200, 400, then 800 to 1400 nits in the boost) |
+| Bottom strip, left third | Tap | Skip back (10 s) |
+| Bottom strip, middle third | Tap | Play or pause |
+| Bottom strip, right third | Tap | Skip forward (10 s) |
+| Just above the strip | Flick sideways | Previous or next track |
+| Top edge | Rest a finger for a moment, then slide sideways | App switcher (or tabs, or off) |
+| Top-left corner | Double tap | Mission Control |
+| Top-right corner | Double tap | Mute or unmute |
 
-| Rule | Standard |
+- **Media for whatever plays.** The bottom strip works for Music, Spotify, podcasts, video players and browser tabs
+  alike: Kenar talks to the system's now-playing service, not to one app. The skip length is 5, 10, 15 or 30 seconds.
+  Quick taps add up; the song card shows the running total. When nothing plays, or an ad is on, the card says so
+  instead of guessing.
+- **Brightness boost.** On a MacBook Pro's Liquid Retina XDR display the top of the normal brightness range is an elastic
+  wall: it stretches and springs back, so you never pass it by accident. Start a slide at the top and pull on, and the
+  boost snaps in; inside it the finger moves without acceleration and a slow finger settles on 800, 1000 and 1200
+  nits. The boost switches itself off on battery below 20 %, when the Mac runs hot, when the screen sleeps or locks, and
+  it stays out of the way when another app already boosts the panel.
+- **Headphone limit.** With headphones on, a volume slide that starts below 70 % stops at 70 %; push again to go past it.
+- **Every trigger is rebindable.** The three taps, the two flicks and the two corners each run an action from a library:
+  play or pause, next, previous, skip forward or back, mute, Mission Control, app windows, show desktop, apps, lock
+  screen, screenshot, open an app, run a Shortcut, or press a keyboard shortcut. The edges can be set to volume,
+  brightness or off; the top edge to app switcher, tabs or off.
+- **Its own display.** A glass capsule above the Dock (or in the middle of the screen) shows the level and, for
+  brightness, the nits; it turns into a card with cover, title and position for the song, and into a row of icons for
+  the app switcher. It never takes focus or clicks. The keyboard's volume and brightness keys use it too. It is drawn
+  at up to 120 Hz.
+- **Haptics.** Ticks on the trackpad for steps, stops, ends, a finger arming the top edge and every action carried out.
+  Three strengths.
+- **Calibration.** About two minutes of guided gestures and ordinary use (slides, taps, flicks, double taps, pointer,
+  typing) tune the thresholds to your hand. Kenar replays the recording under your current settings and under the
+  proposal, shows you the numbers, and offers the proposal only if it scores better.
+- **Menu bar panel and main window.** A live drawing of the trackpad with the fingers on it, every zone clickable, and
+  settings for edges, media, feedback and general options.
+
+| | |
 |---|---|
-| Starts in the outer band of the trackpad | 10 % of the width (about 12 mm) |
-| Moves vertically soon after touching down | 1.5 mm within 600 ms near the outer edge; 2.5 mm from 5 mm in; 4 mm from 10 mm in |
-| Goes along the edge, not across it | sideways at most 80 % of the travel near the edge, 50 % from 5 mm in, 20 % from 10 mm in |
-| Is a fingertip, not a palm or thumb | contact size up to 1.2, not growing like a palm; a contact the driver calls a palm and drawn out past 1.65 to 1 needs 8 mm of travel |
-| Is alone, without a click | one moving finger (a thumb resting still is ignored), button up |
-| Is not part of typing | at least 800 ms after the last key press (1.25 s in the outermost strip) |
+| ![Gestures page](docs/images/gestures-light.png) | ![Edges page](docs/images/edges-dark.png) |
 
-A click or a second finger within 150 ms of the slide starting undoes it, and so does leaving the edge sideways
-within the first half second. While a slide runs the pointer stays still; it is released when the finger lifts,
-if touch frames stop arriving, on quit, and at every launch.
+| | | |
+|---|---|---|
+| ![Menu bar panel](docs/images/menu-panel-dark.png) | ![Song card](docs/images/hud-song-card.png) | ![Brightness boost](docs/images/hud-brightness-boost.png) |
 
-A bottom-edge tap is one finger, under 250 ms, moving less than 2 mm, in the lowest 15 % of the pad. With
-tap-to-click on, the click macOS makes from that tap is taken back, so it does not click whatever is under the
-pointer. A flick is a straight sideways stroke of 5-40 mm starting in the lowest 28 % (about 22 mm; set on the Edges page) that is still
-moving when the finger lifts; a pointer move that comes to rest before lifting is not a flick, nor is a longer stroke.
+![App switcher strip](docs/images/hud-app-switcher.png)
 
-A seek starts from one finger landing in the top 14 mm (set on the Edges page; corners included: an edge slide goes up and down, a seek sideways) and resting there for 0.2 s until a light tick, so a pointer move along the top, which moves at once, never seeks; more than 0.75 s after the
-last key press, that goes at least 3 mm sideways and fairly straight within 0.8 s. The finger may sag as it
-goes; only a clear drop (12 mm below where it landed) lets go without seeking. Calibration widens the strip to
-where your seeks land and narrows it only for typing, taps or clicks that would seek; no touch in the author's
-recordings would have seeked with a strip up to 26 mm.
+The pictures are rendered off screen with invented data (`Kenar --snapshot-ui=<folder>` and `--snapshot-hud=<folder>`).
 
 ## Requirements
 
-- macOS 26 or later; developed and tested on macOS 27 on a 14-inch MacBook Pro.
-- A Force Touch trackpad for the haptic ticks. Other Macs and the Magic Trackpad are untested.
-- A Liquid Retina XDR display for the extra brightness, and Apple silicon for the reading in nits; elsewhere the
-  brightness is shown in percent and the slide stops at the top of the normal range.
+- macOS 26 or later, Apple silicon, Xcode 26 command line tools (Swift 6.2) to build.
+- A Force Touch trackpad. The built-in trackpads of recent MacBooks are what Kenar is developed and tested on; the Magic
+  Trackpad is untested.
+- The brightness boost needs a built-in XDR panel (MacBook Pro 14-inch or 16-inch). Elsewhere brightness is shown in
+  percent and the slide stops at the top of the normal range.
 
-## Permissions
-
-- **Accessibility**, for the keyboard's volume and brightness keys and for taking back the click of a
-  bottom-edge tap. Kenar asks for it on first launch. Without it the edges still work and the keys behave as
-  macOS's own. An ad-hoc signed build loses the permission on every rebuild; sign with a stable identity to keep
-  it.
-- Nothing else is required. Kenar sends music commands to Spotify through the system's media remote, which
-  needs no permission; the Apple-event fallback may ask once to control Spotify.
-
-## Privacy
-
-Kenar works on your Mac and has no account, analytics or updater. The one network request: when Spotify changes
-song, Kenar asks `open.spotify.com/oembed` for that track's public cover image, once per track, to show it on the
-song card. Turning the song card off stops it. Kenar never reads what you type, only how long ago a key was
-pressed. It keeps a log of its recent edge-touch decisions (positions and timings, no content) in
-`~/Library/Logs/Kenar/touches.jsonl`, at most about 800 KB, for `--diagnose`.
-
-## Build
-
-Requires macOS 26 or later and Swift 6.2.
+## Install from source
 
 ```bash
-./scripts/check.sh            # zero-warning build and the tests
-./scripts/build.sh            # dist/Kenar.app, signed with your development identity if you have one, else ad hoc
-./scripts/build.sh --install  # also installs to ~/Applications and opens it
+git clone https://github.com/tunatavsan/kenar.git
+cd kenar
+scripts/build.sh --install      # builds dist/Kenar.app, installs it to ~/Applications and opens it
 ```
 
-Command-line helpers, run from `Kenar.app/Contents/MacOS/Kenar`:
+`scripts/build.sh` alone leaves `dist/Kenar.app` without installing it. It signs with your Apple Development or
+Developer ID identity if you have one, else ad hoc. A stable identity keeps the Accessibility permission across
+rebuilds; an ad-hoc build loses it on every rebuild. `KENAR_SIGN_IDENTITY=-` forces an ad-hoc signature (use it for a
+build you hand to someone else: a development certificate carries your name and team ID).
 
-| Flag | What it does |
+Kenar has no icon in the Dock. Look for it in the menu bar; open the main window from its panel.
+
+### First run and permissions
+
+Kenar reads touches and drives haptics with no permission at all. It asks for **Accessibility** once, and works without it:
+
+| Needs Accessibility | Works without it |
 |---|---|
-| `--release` | Hands the pointer back if anything ever left it frozen. |
-| `--devices` | Lists the multitouch devices and the outputs without changing anything. |
-| `--diagnose` | Asks the running app why its recent edge touches did or did not become slides. |
-| `--replay=<frames.jsonl>` | Runs a recorded session through the detector and counts slides and false starts. |
-| `--snapshot=<folder>` | Renders the windows and the level display to PNG files without putting them on screen. |
+| The keyboard's volume and brightness keys handled by Kenar (with its own display) | Slides on the left and right edges |
+| Taking back the click macOS makes of a bottom-strip tap (tap to click) | The bottom strip's taps and flicks, but with tap to click on, macOS also clicks under the pointer |
+| Actions that press a keyboard shortcut | Every other action in the library |
+| Tab switching on the top edge | App switching on the top edge |
+| | Haptics, the display, calibration |
 
-## Troubleshooting
-
-- **The pointer does not move:** run `~/Applications/Kenar.app/Contents/MacOS/Kenar --release`.
-- **A slide did not register, or something started a slide by itself:** `Kenar --diagnose` lists the recent edge
-  touches and why each was taken or turned away; a calibration (main window) tunes the detector to your hands.
-- **Bottom-edge taps get in the way of clicking with tap-to-click:** turn off "Tap for music" under Edges → Bottom edge.
+If you grant it later, Kenar notices and installs what it was waiting for; no restart. Kenar needs no other
+permission.
 
 ## Uninstall
 
-Turn off "Open Kenar at login" (General), quit Kenar from its menu, then:
+Quit Kenar from its menu (turn off "Open at login" in General first if you turned it on), then:
 
 ```bash
-rm -rf ~/Applications/Kenar.app ~/Library/Logs/Kenar
+rm -rf ~/Applications/Kenar.app ~/Library/Logs/Kenar "$HOME/Library/Application Support/Kenar"
 defaults delete com.tavsan.kenar
 tccutil reset Accessibility com.tavsan.kenar
 ```
 
-## Layout
+## How gestures are told apart
 
-| Path | What |
-|---|---|
-| `Sources/KenarCore` | Slide, tap and flick recognition, level mapping, the boost drive, settings, calibration analysis. Foundation only, tested. |
-| `Sources/Kenar` | The app: multitouch input, volume, brightness and boost, media keys and music commands, haptics, pointer, level display, windows. |
-| `Tests/KenarCoreTests` | Tests for the core. |
+A trackpad edge is where the pointer, resting palms and typing hands live too, so each gesture has to be deliberately
+shaped. One touch becomes at most one gesture; typing, a physical click, a second finger or a palm turn every candidate
+down. The numbers below are the defaults (millimetres are for the 124.8 × 76.8 mm trackpad of a 14-inch MacBook Pro; the
+shares scale with the pad). They come from the author's recordings and are what calibration adjusts.
 
-## Caveats
+| Gesture | Rule | Default |
+|---|---|---|
+| Any | No gesture starts this soon after a key press | 800 ms (1250 ms in the outermost 1.5 % of the width, where typing palms land) |
+| Any | Contact size above this is a palm or thumb | 1.2 (fingertips measure 0.3 to 0.95) |
+| Edge slide | Must start in the outer band of the width | 10 % (about 12.5 mm) |
+| Edge slide | Vertical travel that makes it a slide | 1.5 mm, within 600 ms of landing |
+| Edge slide | Sideways drift allowed before it starts | 2 mm, and at most 0.8 of the vertical travel |
+| Edge slide | A contact the driver calls a palm and shaped as an elongated oval needs this much travel | 8 mm (elongation 1.65 or more) |
+| Edge slide | A click or a second finger this soon after it started undoes it | 150 ms |
+| Edge slide | Starting further in than 5 mm or 10 mm from the edge needs more travel, and straighter | 2.5 mm / 4 mm |
+| Bottom tap | Lands in the bottom strip | 15 % of the height (about 11.5 mm) |
+| Bottom tap | Shortest and stillest touch that counts | at most 250 ms and 2 mm of movement, one finger, no physical click |
+| Bottom tap | Zones | thirds of the width; the middle one is adjustable (20 to 60 %) |
+| Bottom tap | Second tap after one that acted | ignored for 300 ms |
+| Bottom flick | Starts below | 28 % of the height (about 21.5 mm) |
+| Bottom flick | Sideways travel | 9 to 40 mm (5 mm if done within 150 ms at 90 mm/s or more) |
+| Bottom flick | Straightness | vertical movement at most 0.4 of the sideways travel and 8 mm |
+| Bottom flick | Still moving when it lifts, which tells it from a pointer move that slows onto a target | 35 mm/s or more over the last 40 ms |
+| Bottom flick | Takes at most | 550 ms; a second flick within 300 ms is ignored |
+| Top edge | Lands in the top strip | 18 % of the height (about 14 mm) |
+| Top edge | Rest before it arms (a light tick says so) | 200 ms moving less than 1 mm |
+| Top edge | Slide that begins it | 3 mm sideways, vertical at most 0.6 of it; an armed finger that has not begun after 800 ms was only resting |
+| Top edge | One step (one app or one tab) | 12 mm of sideways travel |
+| Top edge | Dropping this far below where it landed calls it off | 12 mm |
+| Corner | Square zone | 14 mm; tap shaped like a bottom tap |
+| Corner | Second tap within | 350 ms of the first one lifting |
 
-Kenar relies on private macOS interfaces, as other trackpad tools do, and a macOS update can change them:
-`MultitouchSupport` to read the trackpad (a fixed 96-byte touch record) and drive its haptic engine,
-`DisplayServices` to set the brightness, the display driver's `IOMFBBrightnessLevel` and `BLNitsCap` registry
-values for the reading in nits, `MediaRemote` to address Spotify (its declaration follows WebKit's BSD-licensed
-`MediaRemoteSPI.h`; seeking uses its `SeekToPlaybackPosition` command), Spotify's `PlaybackStateChanged`
-notification for the song card and the seek's starting point, and private glass and
-backdrop keys for the level display, which falls back to the public glass when they are missing. If a symbol
-disappears, the feature that needs it stops; if the touch record changes shape, readings would be wrong until
-Kenar is updated. Brightness and the boost apply to the built-in display; with BetterDisplay
-installed, the brightness keys on an external display are left to it.
+In the author's recordings these defaults caught 39 of 42 deliberate edge slides while one of 77 taps, clicks, drags,
+typing palms, resting thumbs and two-finger scrolls started a slide, and the bottom, top and corner gestures fired on
+none of the recorded non-gestures except two clicking taps that landed in the bottom strip. The recordings are personal
+and are not in the repository; `kenar-lab replay` repeats the check on yours.
+
+## Troubleshooting
+
+All of these run the app's own binary:
+
+```bash
+KENAR=~/Applications/Kenar.app/Contents/MacOS/Kenar
+$KENAR --release                    # frees a pointer a previous run left stuck
+$KENAR --devices                    # which trackpads, displays, outputs and private symbols Kenar can see; changes nothing
+$KENAR --diagnose                   # why your recent touches did or did not become gestures
+$KENAR --selftest --seconds=10      # starts headless for 10 seconds and reports what it found
+/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.tavsan.kenar" OR subsystem == "Kenar"'
+```
+
+- **A gesture did not fire, or one fired by itself:** `--diagnose` names the reason for each recent touch ("typing",
+  "palm", "short", "slow"); run a calibration from the main window.
+- **A tap clicks what is under the pointer:** that needs Accessibility (see above).
+- **No haptics:** `--devices` says whether the actuator can be created for the built-in trackpad.
+- **Nothing happens after a macOS update:** `--devices` lists each private symbol Kenar looks up and whether it resolved,
+  and the main window's Overview page shows a plain-words problem if the touch records no longer look as expected. See
+  [docs/PRIVATE-APIS.md](docs/PRIVATE-APIS.md).
+
+## Privacy
+
+Kenar makes no network connections of its own and has no account, analytics or updater. The now-playing information
+(title, artist, position, cover image) comes from the operating system on your Mac and is only drawn on screen. Kenar
+never reads what you type, only how long ago a key was pressed.
+
+On disk, and only on your Mac:
+
+- Settings: one JSON value in the preferences of `com.tavsan.kenar`.
+- `~/Library/Logs/Kenar`: a log of recent touch decisions: positions, sizes and timings, never content.
+- `~/Library/Application Support/Kenar/Calibration`: the recording of each calibration you run, in the format
+  `kenar-lab` replays. Delete them at will.
+
+## Private APIs
+
+Kenar reads the trackpad, drives its haptic engine, sets the brightness and reads what plays through private macOS
+interfaces, as most trackpad tools do. A macOS update can change them. What is used, why, and how Kenar degrades when one
+goes missing is in [docs/PRIVATE-APIS.md](docs/PRIVATE-APIS.md). How the app is built is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: `scripts/check.sh` must pass with zero warnings, gesture
+changes come with replay numbers, and nothing may block the main thread.
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
