@@ -92,7 +92,7 @@ private struct PadScreen: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [.white, HUDColor.soundTip.opacity(0.5), HUDColor.soundTip.opacity(0)],
+                            colors: [.white, HUDColor.soundDeep.opacity(0.85), HUDColor.soundDeep.opacity(0)],
                             center: .center, startRadius: 0, endRadius: HUDMetrics.padDot / 2)
                     )
                     .frame(width: HUDMetrics.padDot, height: HUDMetrics.padDot)
