@@ -117,7 +117,7 @@ struct HUDTimeline {
         let shape = shape(of: content)
         guard var island else {
             var island = IslandElement(current: content, shape: shape)
-            island.presence.aim(1, Motion.islandOut, at: time, calm: calm, label: "island in")
+            island.presence.aim(1, Motion.islandFade, at: time, calm: calm, label: "island in")
             island.lift.set(calm ? 0 : HUDMetrics.enterRise, at: time)
             island.lift.aim(0, Motion.islandIn, at: time, calm: calm, label: "island in")
             island.scale.set(calm ? 1 : HUDMetrics.enterScale, at: time)

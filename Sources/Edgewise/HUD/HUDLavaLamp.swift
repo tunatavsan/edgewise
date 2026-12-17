@@ -134,8 +134,8 @@ struct CoverPalette: Equatable, Sendable {
     }
 }
 
-/// The card's lava lamp: three soft blobs of the cover's colours drifting slowly behind the song, each on its own
-/// slow loop and breathing a little, added together like light. It runs only while the card is up, at 60 Hz (the
+/// The card's lava lamp: three blobs of the cover's colours drifting very slowly behind the song (loops of 12 to 26
+/// seconds), each breathing a little, added together like light and blurred into one soft field. It runs only while the card is up, at 60 Hz (the
 /// blobs move a few points a second, so more would not show); still under Reduce Motion and in snapshots.
 struct LavaLamp: View {
     let palette: CoverPalette
@@ -154,13 +154,13 @@ struct LavaLamp: View {
 
     private static let blobs = [
         Blob(
-            centre: CGPoint(x: 0.2, y: 0.55), reach: CGSize(width: 0.14, height: 0.3), periods: (9.5, 7.3, 6.1),
+            centre: CGPoint(x: 0.2, y: 0.55), reach: CGSize(width: 0.11, height: 0.22), periods: (21, 16, 13),
             size: CGSize(width: 0.78, height: 1.9), phase: 0),
         Blob(
-            centre: CGPoint(x: 0.55, y: 0.45), reach: CGSize(width: 0.2, height: 0.35), periods: (12.1, 8.9, 7.7),
+            centre: CGPoint(x: 0.55, y: 0.45), reach: CGSize(width: 0.15, height: 0.25), periods: (26, 19, 17),
             size: CGSize(width: 0.7, height: 1.7), phase: 2.1),
         Blob(
-            centre: CGPoint(x: 0.85, y: 0.6), reach: CGSize(width: 0.12, height: 0.3), periods: (10.7, 11.3, 5.3),
+            centre: CGPoint(x: 0.85, y: 0.6), reach: CGSize(width: 0.1, height: 0.22), periods: (23, 25, 12),
             size: CGSize(width: 0.66, height: 1.8), phase: 4.2),
     ]
 
@@ -177,15 +177,21 @@ struct LavaLamp: View {
         }
     }
 
+    /// Drawn this far past the card on every side, so the heavy blur has colour to pull in at the card's edges
+    /// instead of fading to nothing there.
+    private static let bleed: CGFloat = 40
+
     private func lamp(at time: Double) -> some View {
-        Canvas { context, size in
+        Canvas { context, full in
+            let size = CGSize(width: full.width - 2 * Self.bleed, height: full.height - 2 * Self.bleed)
+            context.translateBy(x: Self.bleed, y: Self.bleed)
             context.blendMode = .plusLighter
             for (index, blob) in Self.blobs.enumerated() {
                 let colour = palette.blobs[index % palette.blobs.count].color
                 let turn = 2 * Double.pi * time
                 let x = size.width * (blob.centre.x + blob.reach.width * sin(turn / blob.periods.x + blob.phase))
                 let y = size.height * (blob.centre.y + blob.reach.height * sin(turn / blob.periods.y + blob.phase * 1.7))
-                let breath = 1 + 0.12 * sin(turn / blob.periods.breath + blob.phase)
+                let breath = 1 + 0.08 * sin(turn / blob.periods.breath + blob.phase)
                 var layer = context
                 layer.translateBy(x: x, y: y)
                 layer.scaleBy(x: size.width * blob.size.width * breath / 2, y: size.height * blob.size.height * breath / 2)
@@ -199,6 +205,9 @@ struct LavaLamp: View {
                         ]), center: .zero, startRadius: 0, endRadius: 1))
             }
         }
+        .padding(-Self.bleed)
+        // A heavy blur: the blobs read as one soft field of colour, never as shapes.
+        .blur(radius: HUDMetrics.lavaBlur)
         .allowsHitTesting(false)
     }
 }

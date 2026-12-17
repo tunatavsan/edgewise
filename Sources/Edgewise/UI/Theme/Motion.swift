@@ -65,14 +65,16 @@ enum Motion {
     // blur, never travelling; contents trade places through a blur while the glass morphs with a hair of overshoot;
     // only the placement outline travels far. The owner found the first calm cut "tak tak" (things snapping on and
     // off) and a rise from below wrong: "it should just appear, with a blur".
-    /// The island coming up: it grows from 95 % as the glass fades in and the content comes out of a 9 pt blur
-    /// (about 420 ms, 1.5 % overshoot).
-    static let islandIn = Curve(response: 0.42, damping: 0.8)
+    /// The island coming up: it grows from 97 % as the glass fades in and the content comes out of an 18 pt blur
+    /// (about 600 ms, slow on purpose: the owner found 420 ms too quick to read as a blur).
+    static let islandIn = Curve(response: 0.58, damping: 0.88)
+    /// The island's glass fading in or out (about 450 ms).
+    static let islandFade = Curve(response: 0.42, damping: 1)
     /// The island changing from one content to another: its width, height and corners, with 0.6 % overshoot (about
     /// 380 ms); the old content blurs and fades as the new one comes into focus on the same curve.
     static let islandMorph = Curve(response: 0.36, damping: 0.86)
-    /// The island going: it fades and shrinks to 96 % as the content blurs away (about 260 ms).
-    static let islandOut = Curve(response: 0.26, damping: 1)
+    /// The island going: it fades and shrinks to 97.5 % as the content blurs away (about 380 ms).
+    static let islandOut = Curve(response: 0.36, damping: 1)
     /// A level's bar and number following the finger: each new level glides there instead of jumping a step (about
     /// 200 ms, critically damped, so it never passes the level).
     static let levelFollow = Curve(response: 0.15, damping: 1)

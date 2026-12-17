@@ -14,14 +14,14 @@ enum HUDMetrics {
     /// and the content comes out of a blur; leaving it shrinks to this scale as the content blurs away. (A rise from
     /// below read as the island coming from somewhere; the owner wanted it to appear.)
     static let enterRise: CGFloat = 0
-    static let enterScale = 0.95
+    static let enterScale = 0.97
     static let exitSink: CGFloat = 0
-    static let exitScale = 0.96
+    static let exitScale = 0.975
     /// Entering, the content starts this far into its focus (0 blurred and small, 1 sharp).
     static let enterFocus = 0.0
     /// Content changing places: what leaves blurs by this much; what arrives comes into focus from this much.
-    static let leavingBlur: CGFloat = 10
-    static let arrivingBlur: CGFloat = 9
+    static let leavingBlur: CGFloat = 18
+    static let arrivingBlur: CGFloat = 18
     /// Content changing places grows to full size from this.
     static let arrivingScale = 0.93
 
@@ -45,9 +45,9 @@ enum HUDMetrics {
     static let barHeight: CGFloat = 7
     /// The light around the fill's tip, the bloom under the fill (a blur radius), the hot spot at the tip, and the
     /// length of the fill's white-hot end.
-    static let tipGlow = CGSize(width: 150, height: 54)
-    static let bloom: CGFloat = 4
-    static let hotSpot: CGFloat = 18
+    static let tipGlow = CGSize(width: 170, height: 66)
+    static let bloom: CGFloat = 6
+    static let hotSpot: CGFloat = 22
     static let tipLength: CGFloat = 22
     /// A thin mark across the bar: a headphone limit.
     static let tick = CGSize(width: 2, height: 12)
@@ -59,6 +59,8 @@ enum HUDMetrics {
     static let card = CGSize(width: 376, height: 96)
     /// How strongly the cover's lava lamp shows behind the song.
     static let lavaStrength = 1.0
+    /// The lava lamp's blur radius.
+    static let lavaBlur: CGFloat = 24
     static let cardRadius: CGFloat = 26
     static let cardInset: CGFloat = 12
     static let cover: CGFloat = 72

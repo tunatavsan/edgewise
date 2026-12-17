@@ -351,7 +351,7 @@ private struct LevelBar: View {
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [.white, colour.opacity(0.55), colour.opacity(0)], center: .center, startRadius: 0,
+                        colors: [.white.opacity(0.9), colour.opacity(0.4), colour.opacity(0)], center: .center, startRadius: 0,
                         endRadius: HUDMetrics.hotSpot / 2)
                 )
                 .frame(width: HUDMetrics.hotSpot, height: HUDMetrics.hotSpot)
