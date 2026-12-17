@@ -4,7 +4,8 @@ import OSLog
 import QuartzCore
 import SwiftUI
 
-/// The on-screen HUD: one clear, click-through overlay over the screen in use, drawing the timeline's frames.
+/// The on-screen HUD: one clear, click-through overlay over the screen in use, drawing the timeline's frames: the
+/// island above the Dock, and window placement's outline.
 ///
 /// While something is up, the screen's display link drives every motion at the display's own rate (120 Hz on
 /// ProMotion) and pauses as soon as nothing moves; a one-shot timer wakes the HUD for the next deadline (a part's time
@@ -12,7 +13,7 @@ import SwiftUI
 /// no timer and nothing for SwiftUI to update.
 ///
 /// `defaults write com.tavsan.edgewise hud.frameLog -bool true` logs one line per motion when it settles (subsystem
-/// `com.tavsan.edgewise`, category `hud`): "card rise: 61 frames, median 8.3 ms, worst 16.7 ms". Read at launch.
+/// `com.tavsan.edgewise`, category `hud`): "morph: 39 frames, median 8.3 ms, worst 8.4 ms". Read at launch.
 @MainActor final class HUDController: HUDPresenting {
     /// How long a card waits for its cover to be decoded before it comes up with the placeholder, seconds. Decoding
     /// takes a few milliseconds; this is only for a picture that will not open.
@@ -63,37 +64,60 @@ import SwiftUI
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.warmUp() } }
     }
 
-    /// Builds every part's view once, hidden, before anything shows. The first entrance of each part otherwise paid
-    /// for building its view and glass, two to four frames at 120 Hz (`--preview-hud`); later entrances reuse it. The
-    /// overlay stays ordered out, so nothing is drawn.
+    /// Builds every content's view once, hidden, before anything shows. The first appearance of each content otherwise
+    /// paid for building its view, two to four frames at 120 Hz (`--preview-hud`); later appearances reuse it. The
+    /// overlay stays ordered out, so nothing is drawn on screen.
     private func warmUp() {
         guard panel == nil, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let now = CACurrentMediaTime()
         let date = Date()
-        var most = HUDTimeline()
-        most.apply(.level(HUDFixtures.volume(0.5)), at: now, date: date)
-        most.apply(.level(HUDFixtures.brightness(1, nits: 600, boost: 0.3)), at: now, date: date)
-        most.apply(.media(MediaHUD(item: HUDFixtures.song, reason: .changed)), at: now, date: date)
-        most.apply(.placement(HUDFixtures.placement(selected: 1, visible: screen.visibleFrame)), at: now, date: date)
-        for _ in 0..<HUDStage.toastSlots {
-            most.apply(.toast(ActionToast(symbol: "checkmark", title: "Ready")), at: now, date: date)
+        let fixtures = HUDFixtures.self
+        let song = fixtures.song
+        let cover = HUDPicture.key(for: song).flatMap { key in song.artwork.flatMap { HUDArtwork.decode($0, key: key) } }
+        // Each content in its own timeline, caught mid-change so the views that only show while something changes (an
+        // output swapping, a song sliding away, the skip count) are built too.
+        let scripts: [[(at: Double, update: HUDUpdate)]] = [
+            [(0, .level(fixtures.volume(0.5))), (0.05, .level(fixtures.volume(0.5, output: fixtures.airPods)))],
+            [(0, .level(fixtures.brightness(1, nits: 1000, stretch: 0.3, boost: 0.4, ceiling: 1000, note: "Too warm")))],
+            [
+                (0, .media(MediaHUD(item: song, reason: .changed))),
+                (0.05, .media(MediaHUD(item: song, reason: .skipped(total: 10), targetPosition: 80))),
+                (0.1, .media(MediaHUD(item: fixtures.nextSong, reason: .next, side: 1))),
+            ],
+            [
+                (0, .placement(
+                    fixtures.placement(
+                        fixtures.restoreStrip, selected: fixtures.stripStart, visible: screen.visibleFrame)))
+            ],
+            [(0, .scrub(ScrubHUD(items: fixtures.outputs, selected: 0, lead: 0, phase: .scrubbing)))],
+            [(0, .toast(ActionToast(symbol: "checkmark", title: "Ready", failure: "Not now")))],
+        ]
+        var most = HUDFrame(calm: timeline.calm)
+        for script in scripts {
+            var one = HUDTimeline()
+            for step in script {
+                one.apply(step.update, at: now + step.at, date: date, cover: step.at == 0 ? cover : nil)
+            }
+            let moment = now + 0.15
+            one.advance(to: moment)
+            most = most.merging(one.frame(at: moment))
         }
-        var switcher = HUDTimeline()
-        let scrub = ScrubHUD(items: HUDFixtures.outputs, selected: 0, lead: 0, phase: .scrubbing)
-        switcher.apply(.scrub(scrub), at: now, date: date)
-        let moment = now + 0.2
-        most.advance(to: moment)
-        switcher.advance(to: moment)
+        most.toasts[1] = most.toasts[0]
+        most.volume?.presence = .shown
+        most.brightness?.presence = .shown
+        most.card?.presence = .shown
+        most.placement?.presence = .shown
+        most.scrub?.presence = .shown
+        for slot in 0..<2 { most.toasts[slot]?.presence = .shown }
 
         self.screen = screen
         layOut()
         let panel = makePanel()
         panel.setFrame(screen.frame, display: false)
-        stage.show(most.frame(at: moment))
-        stage.show(switcher.frame(at: moment))
-        stage.show(HUDFrame(calm: timeline.calm))
+        stage.show(most)
         host?.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
+        stage.show(HUDFrame(calm: timeline.calm))
         // Ordering the overlay in still costs a frame or two at the first entrance after it was ordered out (measured:
         // ordering it in once, transparent, at launch did not help). Keeping it ordered in while idle would avoid that
         // but keeps a window over everything, full-screen video included, so it is ordered out.
@@ -146,14 +170,8 @@ import SwiftUI
         let now = CACurrentMediaTime()
         timeline.advance(to: now)
         if !timeline.isUp { screen = screenFor(update) }
-        // Only what stands above the Dock needs to know about a bar of another app there.
-        var bottom = false
-        switch update {
-        case .media: bottom = true
-        case .toast(let toast): bottom = toast.corner == nil
-        default: break
-        }
-        layOut(lookingForBar: bottom)
+        // The island stands above the Dock, and above a bar of another app there.
+        layOut(lookingForBar: true)
         timeline.apply(update, at: now, date: Date(), cover: cover)
         refresh()
     }
@@ -217,7 +235,7 @@ import SwiftUI
         }
     }
 
-    /// A bar of another app came, went or changed height while the card or a toast stands above it.
+    /// A bar of another app came, went or changed height while the island stands above it.
     private func barChanged() {
         guard timeline.isUp else { return }
         layOut()

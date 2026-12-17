@@ -134,14 +134,14 @@ struct SettingsScene: View {
                 }
             } label: {
                 Text("Show the HUD")
-                Text("Levels at their edges, the song above the Dock, window places under the notch: dark, frosted Liquid Glass. Preview plays them all.")
+                Text("One island above the Dock for levels, the song, window places, switchers and notices, in dark Liquid Glass. Preview plays them all.")
             }
             Group {
                 Picker(selection: $state.settings.appearance.glass) {
                     ForEach(GlassLook.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     Text("Glass")
-                    Text(state.settings.appearance.glass.explanation)
+                    Text(Self.glassNote(state.settings.appearance.glass))
                 }
                 .pickerStyle(.segmented)
                 LabeledContent("Hide after") {
@@ -155,6 +155,15 @@ struct SettingsScene: View {
             .disabled(!state.settings.appearance.showHUD)
         } header: {
             Text("Display")
+        }
+    }
+
+    /// What each look of the island's glass does, under the picker.
+    private static func glassNote(_ look: GlassLook) -> String {
+        switch look {
+        case .dock: "The system’s glass, lightly darkened: what is behind shows through as colour and shape."
+        case .lens: "A darker tint over the same glass, for bright or busy backgrounds."
+        case .clear: "The lightest tint: the most of what is behind shows through."
         }
     }
 

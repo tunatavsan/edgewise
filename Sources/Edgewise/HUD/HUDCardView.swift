@@ -2,171 +2,186 @@ import AppKit
 import EdgewiseCore
 import SwiftUI
 
-/// The song card above the Dock: the cover with the playing app's badge, title and artist, a thin progress line with
-/// the elapsed and remaining time, and the play state. A skip tap pops a chip out of the card's side that counts the
-/// run of taps; a ghost mark on the line shows where playback is going while the line glides there.
+/// The song card on the island: the cover with the playing app's badge, title, artist, a thin progress line with the
+/// elapsed and remaining time, and the play state. A skip tap puts its count ("+10 s") in the remaining time's place
+/// and counts on with a small pulse; a ghost mark on the line shows where playback is going while the line glides
+/// there. Next and previous slide the song's content a few points the way the finger went as it crossfades.
 struct CardView: View {
     let frame: CardFrame
-    let screen: HUDScreen
     let calm: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var still: Bool { calm || reduceMotion }
 
     var body: some View {
-        let rest = screen.card
-        let rise = frame.rise
-        let lift = still ? 0 : (1 - rise) * HUDMetrics.riseTravel
-        let scale = still ? 1 : Ramp.mix(HUDMetrics.riseScale, 1, min(1, rise))
-        let opacity = still ? Ramp.unit(rise) : Ramp.unit(rise * 1.5)
-        let centre = CGPoint(x: rest.midX, y: rest.midY + lift)
+        let size = HUDMetrics.card
         ZStack(alignment: .topLeading) {
-            ForEach(Array(frame.chips.enumerated()), id: \.offset) { _, chip in
-                chipView(chip, card: rest, centre: centre, scale: scale)
-                    .opacity(opacity)
-            }
-            card
-                .frame(width: rest.width, height: rest.height)
-                .hudGlass(
-                    HUDShape(radius: HUDMetrics.cardRadius),
-                    sample: .at(centre: centre, size: rest.size, scale: CGSize(width: scale, height: scale)))
-                .scaleEffect(scale)
-                .opacity(opacity)
-                .position(centre)
-        }
-    }
-
-    // MARK: Card
-
-    private var card: some View {
-        let metaWidth =
-            HUDMetrics.card.width - HUDMetrics.cardLeading - HUDMetrics.cardTrailing - HUDMetrics.cover
-            - HUDMetrics.playState - HUDMetrics.cardSpacing * 2
-        return HStack(spacing: HUDMetrics.cardSpacing) {
-            ZStack {
-                if let previous = frame.previousSong {
-                    CoverView(picture: previous.cover, previous: nil, coverSwap: 1, bundleID: previous.bundleID)
-                        .modifier(SongSwap(change: frame.change, swap: frame.songSwap, leaving: true, still: still))
-                }
-                CoverView(
-                    picture: frame.song.cover, previous: frame.previousCover, coverSwap: frame.coverSwap,
-                    bundleID: frame.song.bundleID
+            if let previous = frame.previousSong {
+                SongRow(
+                    song: previous, times: frame.previousTimes, ghost: nil, skip: nil, previousCover: nil, coverSwap: 1,
+                    still: still
                 )
-                .modifier(SongSwap(change: frame.change, swap: arriving, leaving: false, still: still))
+                .modifier(SongSwap(change: frame.change, swap: frame.songSwap, leaving: true, still: still))
             }
-            .frame(width: HUDMetrics.cover, height: HUDMetrics.cover)
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack(alignment: .leading) {
-                    if let previous = frame.previousSong {
-                        Words(song: previous, width: metaWidth)
-                            .modifier(SongSwap(change: frame.change, swap: frame.songSwap, leaving: true, still: still))
-                    }
-                    Words(song: frame.song, width: metaWidth)
-                        .modifier(SongSwap(change: frame.change, swap: arriving, leaving: false, still: still))
-                }
-                if frame.progress != nil, frame.duration != nil { progress(width: metaWidth).padding(.top, 11) }
-            }
-            .frame(width: metaWidth, alignment: .leading)
-            playState.frame(width: HUDMetrics.playState, height: HUDMetrics.playState)
+            SongRow(
+                song: frame.song, times: frame.times, ghost: frame.ghost, skip: frame.skip,
+                previousCover: frame.previousCover, coverSwap: frame.coverSwap, still: still
+            )
+            .modifier(
+                SongSwap(
+                    change: frame.change, swap: frame.previousSong == nil ? 1 : frame.songSwap, leaving: false,
+                    still: still))
+            playState
+                .frame(width: HUDMetrics.playState, height: HUDMetrics.playState)
+                .offset(
+                    x: size.width - HUDMetrics.cardTrailing - HUDMetrics.playState + 4,
+                    y: HUDMetrics.titleCentre - HUDMetrics.playState / 2)
         }
-        .padding(.leading, HUDMetrics.cardLeading)
-        .padding(.trailing, HUDMetrics.cardTrailing)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .foregroundStyle(.white)
     }
-
-    /// The new song's share of the change: whole when nothing is changing.
-    private var arriving: Double { frame.previousSong == nil ? 1 : frame.songSwap }
 
     private var playState: some View {
         ZStack {
             if let was = frame.wasPlaying {
-                Image(systemName: was ? "pause.fill" : "play.fill")
-                    .opacity(max(0, 1 - frame.playSwap / 0.5))
+                Image(systemName: was ? "pause.fill" : "play.fill").opacity(1 - frame.playSwap)
             }
             Image(systemName: frame.playing ? "pause.fill" : "play.fill")
-                .modifier(PopEffect(landed: frame.wasPlaying == nil ? 1 : frame.playSwap, moves: !still))
+                .opacity(frame.wasPlaying == nil ? 1 : frame.playSwap)
         }
-        .font(.system(size: 21, weight: .semibold))
-    }
-
-    @ViewBuilder private func progress(width: CGFloat) -> some View {
-        if let progress = frame.progress, let duration = frame.duration, duration > 0 {
-            let sample = duration >= 3600 ? "0:00:00" : duration >= 600 ? "00:00" : "0:00"
-            let timeWidth = HUDType.time.width(sample)
-            let remainingWidth = HUDType.time.width("\u{2212}" + sample)
-            let line = max(width - timeWidth - remainingWidth - 20, 20)
-            let elapsed = min(frame.elapsed ?? progress * duration, duration)
-            HStack(spacing: 10) {
-                Text(HUDFormat.clock(elapsed)).hud(.time).frame(width: timeWidth, alignment: .leading)
-                Capsule()
-                    .fill(.white.opacity(0.18))
-                    .frame(width: line, height: HUDMetrics.progressHeight)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.white)
-                            .frame(width: max(line * progress, HUDMetrics.progressHeight), height: HUDMetrics.progressHeight)
-                    }
-                    .overlay(alignment: .leading) {
-                        // Where a skip on its way lands.
-                        if let ghost = frame.ghost {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .fill(.white.opacity(0.5))
-                                .frame(width: HUDMetrics.ghost.width, height: HUDMetrics.ghost.height)
-                                .offset(x: line * ghost - HUDMetrics.ghost.width / 2)
-                        }
-                    }
-                Text("\u{2212}" + HUDFormat.clock(duration - elapsed))
-                    .hud(.time)
-                    .frame(width: remainingWidth, alignment: .trailing)
-            }
-            .opacity(0.85)
-            .frame(height: 14)
-        } else {
-            Color.clear.frame(height: 14)
-        }
-    }
-
-    // MARK: Chip
-
-    private func chipView(_ chip: ChipFrame, card: CGRect, centre: CGPoint, scale: CGFloat) -> some View {
-        let text = HUDFormat.skip(chip.total)
-        let size = CGSize(width: 12 + 22 + 8 + HUDType.chip.width(text) + 16, height: HUDMetrics.chipHeight)
-        // Beside the card on the tap's side, its middle on the card's middle; it moves and scales with the card.
-        let restCentre = CGPoint(
-            x: chip.forward
-                ? card.maxX + HUDMetrics.chipGap + size.width / 2 : card.minX - HUDMetrics.chipGap - size.width / 2,
-            y: card.midY)
-        let at = CGPoint(
-            x: centre.x + (restCentre.x - card.midX) * scale, y: centre.y + (restCentre.y - card.midY) * scale)
-        let anchor: UnitPoint = chip.forward ? .leading : .trailing
-        let grown = still ? 1 : 0.3 + 0.7 * chip.landed
-        let direction = chip.forward ? "goforward" : "gobackward"
-        let numbered = "\(direction).\(Int(chip.step.rounded()))"
-        let symbol = NSImage(systemSymbolName: numbered, accessibilityDescription: nil) == nil ? direction : numbered
-        return HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 19, weight: .semibold))
-                .frame(width: 22, height: 22)
-            Text(text)
-                .hud(.chip)
-                .contentTransition(.digits(chip.total, reduceMotion: still))
-                .animation(Motion.level.animation(reduceMotion: still), value: chip.total)
-        }
-        .foregroundStyle(.white)
-        .fixedSize()
-        .frame(width: size.width, height: size.height)
-        .hudGlass(
-            .capsule,
-            sample: .at(
-                centre: at, size: size, scale: CGSize(width: scale * grown, height: scale * grown), anchor: anchor))
-        .modifier(PopEffect(landed: chip.landed, moves: !still, anchor: anchor))
-        .scaleEffect(scale)
-        .position(at)
+        .font(.system(size: 13, weight: .semibold))
+        .opacity(0.8)
     }
 }
 
-/// One song's cover and words making way for the next: sideways the way the finger went for next and previous (the
-/// shared push), rising for a song that changed by itself (the shared swap).
+/// One song's content: cover, words and progress row, laid out on the card.
+private struct SongRow: View {
+    let song: SongFace
+    let times: SongTimes?
+    let ghost: Double?
+    let skip: SkipFrame?
+    let previousCover: HUDPicture??
+    let coverSwap: Double
+    let still: Bool
+
+    var body: some View {
+        let inset = HUDMetrics.cardInset
+        let textX = inset + HUDMetrics.cover + HUDMetrics.textGap
+        let textWidth = HUDMetrics.textWidth
+        ZStack(alignment: .topLeading) {
+            CoverView(picture: song.cover, previous: previousCover, coverSwap: coverSwap, bundleID: song.bundleID)
+                .offset(x: inset, y: inset)
+            Text(song.title.isEmpty ? "Untitled" : song.title)
+                .hud(.title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: textWidth - HUDMetrics.playState - 6, height: 20, alignment: .leading)
+                .offset(x: textX, y: HUDMetrics.titleCentre - 10)
+            Text(song.artist)
+                .hud(.artist)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .opacity(0.62)
+                .frame(width: textWidth, height: 18, alignment: .leading)
+                .offset(x: textX, y: HUDMetrics.artistCentre - 9)
+            if let times {
+                ProgressRow(times: times, ghost: ghost, skip: skip, width: textWidth, still: still)
+                    .frame(width: textWidth, height: HUDMetrics.skipHeight)
+                    .offset(x: textX, y: HUDMetrics.progressCentre - HUDMetrics.skipHeight / 2)
+            }
+        }
+        .frame(width: HUDMetrics.card.width, height: HUDMetrics.card.height, alignment: .topLeading)
+    }
+}
+
+/// The elapsed time, the line, and the remaining time, or in its place the skip count while taps come.
+private struct ProgressRow: View {
+    let times: SongTimes
+    let ghost: Double?
+    let skip: SkipFrame?
+    let width: CGFloat
+    let still: Bool
+
+    var body: some View {
+        let duration = times.duration
+        let sample = duration >= 3600 ? "0:00:00" : duration >= 600 ? "00:00" : "0:00"
+        let timeWidth = HUDType.time.width(sample)
+        let remainingWidth = HUDType.time.width("\u{2212}" + sample)
+        let shown = skip?.presence ?? 0
+        let slot = Ramp.mix(remainingWidth, skip.map(SkipCount.width) ?? remainingWidth, shown)
+        let gap = HUDMetrics.timeGap
+        let line = max(width - timeWidth - slot - gap * 2, 20)
+        let elapsed = min(times.elapsed, duration)
+        HStack(spacing: gap) {
+            Text(HUDFormat.clock(elapsed))
+                .hud(.time)
+                .opacity(0.7)
+                .frame(width: timeWidth, alignment: .leading)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.2))
+                Capsule()
+                    .fill(.white.opacity(0.92))
+                    .frame(width: max(line * times.progress, HUDMetrics.progressHeight))
+            }
+            .frame(width: line, height: HUDMetrics.progressHeight)
+            .overlay(alignment: .leading) {
+                // Where a skip on its way lands.
+                if let ghost {
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                        .fill(.white.opacity(0.55))
+                        .frame(width: HUDMetrics.ghost.width, height: HUDMetrics.ghost.height)
+                        .offset(x: line * ghost - HUDMetrics.ghost.width / 2)
+                }
+            }
+            ZStack(alignment: .trailing) {
+                Text("\u{2212}" + HUDFormat.clock(duration - elapsed))
+                    .hud(.time)
+                    .opacity(0.7 * (1 - Ramp.between(shown, 0, 0.6)))
+                if let skip {
+                    SkipCount(skip: skip, still: still)
+                        .opacity(Ramp.between(skip.presence, 0.3, 1))
+                        .scaleEffect(still ? 1 : 1 + CGFloat(skip.bump), anchor: .trailing)
+                }
+            }
+            .frame(width: slot, alignment: .trailing)
+        }
+        .frame(width: width, alignment: .leading)
+    }
+}
+
+/// "+20 s" with the skip's glyph, in a small light capsule.
+private struct SkipCount: View {
+    let skip: SkipFrame
+    let still: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: Self.symbol(skip))
+                .font(.system(size: 10, weight: .bold))
+                .frame(width: 12, height: 12)
+            Text(HUDFormat.skip(skip.total))
+                .hud(.count)
+                .contentTransition(.digits(skip.total, reduceMotion: still))
+                .animation(Motion.level.animation(reduceMotion: still), value: skip.total)
+        }
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .frame(height: HUDMetrics.skipHeight)
+        .background(Capsule().fill(.white.opacity(0.16)))
+    }
+
+    static func width(_ skip: SkipFrame) -> CGFloat { 8 + 12 + 4 + HUDType.count.width(HUDFormat.skip(skip.total)) + 8 }
+
+    /// The numbered glyph for one tap's seconds when the system has it ("goforward.10"), else the plain one.
+    static func symbol(_ skip: SkipFrame) -> String {
+        let direction = skip.forward ? "goforward" : "gobackward"
+        let numbered = "\(direction).\(Int(skip.step.rounded()))"
+        return NSImage(systemSymbolName: numbered, accessibilityDescription: nil) == nil ? direction : numbered
+    }
+}
+
+/// One song's content making way for the next: a few points the way the finger went for next and previous, a little
+/// rise for a song that changed by itself. What leaves blurs as it fades; what arrives comes into focus.
 private struct SongSwap: ViewModifier {
     let change: SongChange
     let swap: Double
@@ -174,33 +189,24 @@ private struct SongSwap: ViewModifier {
     let still: Bool
 
     func body(content: Content) -> some View {
-        switch change {
-        case .sideways(let side):
-            // The shared push, staggered: the old song is all but gone before the new one shows, so two titles are
-            // never read over each other.
-            let shift = (still ? 0 : HUDMetrics.songTravel) * CGFloat(leaving ? side : -side)
-            content.modifier(
-                PushEffect(shift: shift, shown: leaving ? 1 - Ramp.between(swap, 0, 0.55) : Ramp.between(swap, 0.3, 1)))
-        case .rise:
-            let distance = still ? 0 : HUDMetrics.songRise
-            content.modifier(
-                SwapEffect(role: leaving ? .leaving : .arriving, away: leaving ? swap : 1 - swap, distance: distance))
+        let shift: CGSize =
+            switch change {
+            case .sideways(let side):
+                CGSize(width: HUDMetrics.songSlide * CGFloat(side) * CGFloat(leaving ? swap : swap - 1), height: 0)
+            case .rise:
+                CGSize(width: 0, height: HUDMetrics.songRise * CGFloat(leaving ? -swap : 1 - swap))
+            }
+        if leaving {
+            content
+                .opacity(1 - Ramp.between(swap, 0, 0.5))
+                .blur(radius: still ? 0 : 4 * swap)
+                .offset(still ? .zero : shift)
+        } else {
+            content
+                .opacity(Ramp.between(swap, 0.2, 0.9))
+                .blur(radius: still ? 0 : 2 * (1 - swap))
+                .offset(still ? .zero : shift)
         }
-    }
-}
-
-private struct Words: View {
-    let song: SongFace
-    let width: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(song.title.isEmpty ? "Untitled" : song.title).hud(.title)
-            Text(song.artist).hud(.artist).opacity(0.68)
-        }
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(width: width, alignment: .leading)
     }
 }
 
@@ -214,35 +220,38 @@ private struct CoverView: View {
     let bundleID: String?
 
     var body: some View {
+        let side = HUDMetrics.cover
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 if let previous { art(previous) }
                 art(picture).opacity(previous == nil ? 1 : coverSwap)
             }
-            .frame(width: HUDMetrics.cover, height: HUDMetrics.cover)
+            .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: HUDMetrics.coverRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.4), radius: 6, x: 0, y: 4)
+            .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
             if let bundleID {
-                HUDAppIcon(bundleID: bundleID, points: HUDMetrics.badge + 4)
-                    .shadow(color: .black.opacity(0.4), radius: 3, x: 0, y: 2)
-                    .padding(2)
+                HUDAppIcon(bundleID: bundleID, points: HUDMetrics.badge)
+                    .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+                    .offset(x: HUDMetrics.badgeOverhang, y: HUDMetrics.badgeOverhang)
             }
         }
+        .frame(width: side, height: side)
     }
 
     @ViewBuilder private func art(_ picture: HUDPicture?) -> some View {
+        let side = HUDMetrics.cover
         if let picture {
             Image(decorative: picture.image, scale: 1)
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fill)
-                .frame(width: HUDMetrics.cover, height: HUDMetrics.cover)
+                .frame(width: side, height: side)
         } else {
             ZStack {
                 LinearGradient(
-                    colors: [Color(white: 0.24), Color(white: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    colors: [Color(white: 0.26), Color(white: 0.14)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "music.note")
-                    .font(.system(size: 30, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
             }
         }

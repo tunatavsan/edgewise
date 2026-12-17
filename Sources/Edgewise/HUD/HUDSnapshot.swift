@@ -5,18 +5,23 @@ import SwiftUI
 
 /// Renders every state of the HUD to PNG files, off screen and with invented data: `Edgewise --snapshot-hud=<folder>`.
 /// Nothing is put on screen. Each picture is a whole 1512 × 982 pt screen at 2×, with a desktop behind the HUD (a
-/// wallpaper, a light window, the menu bar and the notch, the Dock) so the glass has something to show. The HUD's
+/// wallpaper, a light window, the menu bar and the notch, the Dock) so the glass has something to show. The island's
 /// main motions are also drawn as filmstrips (`filmstrip-*.png`): frames along the change, each with its time, from
-/// the same timeline that drives the screen.
+/// the same timeline that drives the screen. The README's pictures come out as `hud-*.png`.
 ///
-/// Liquid Glass is composited by the window server and cannot be drawn off screen, so snapshots draw a faithful
-/// stand-in made by hand from the approved mockup's recipe (the desktop blurred, darkened and saturated under a smoky
-/// black, with the same rim and shadow). Snapshots only; on screen the HUD is the system's glass.
+/// Liquid Glass is composited by the window server and cannot be drawn off screen, so snapshots draw a stand-in made
+/// by hand (the desktop blurred and its colour raised, under the look's dark tint, with the same scrim, rim and shadow).
+/// Snapshots only; on screen the HUD is the system's glass.
 @MainActor enum HUDSnapshot {
     /// The timeline's clock in snapshots: updates are given in seconds after this.
     private static let base = 1000.0
 
     private typealias Step = (at: Double, update: HUDUpdate)
+
+    /// The bottom of the sample screen around the island and the Dock, for filmstrips.
+    private static let bottom = CGRect(x: 756 - 420, y: 982 - 300, width: 840, height: 300)
+    /// A closer cut of the same for the README: the island and the Dock under it.
+    private static let close = CGRect(x: 756 - 360, y: 982 - 236, width: 720, height: 236)
 
     /// Writes the PNGs and returns their names.
     @discardableResult
@@ -47,11 +52,16 @@ import SwiftUI
             change(&chosen)
             save(shot(frame(steps, at: time, calm: calm), desk: desk, look: chosen), name)
         }
+        /// A close-up of the island for the README, at 2×; `whole` keeps the whole screen at 1×.
+        func readme(_ name: String, _ steps: [Step], at time: Double, whole: Bool = false) {
+            guard let image = shot(frame(steps, at: time), desk: desk, look: look(.dock)) else { return }
+            save(whole ? scaled(image, by: 0.5) : crop(image, close), name)
+        }
 
         let visible = HUDScreen.sample.visible
         let fixtures = HUDFixtures.self
 
-        // Volume, on the right edge.
+        // Volume.
         still("volume-peek", [(0, .level(fixtures.volume(0.4, phase: .peek)))], at: 1)
         still("volume", [(0, .level(fixtures.volume(0.62)))], at: 1)
         still("volume-airpods", [(0, .level(fixtures.volume(0.48, output: fixtures.airPods)))], at: 1)
@@ -66,15 +76,14 @@ import SwiftUI
             [
                 (0, .level(fixtures.volume(0.48))),
                 (1, .level(fixtures.volume(0.48, output: fixtures.airPods))),
-            ], at: 1.09)
+            ], at: 1.07)
 
-        // Brightness, on the left edge.
+        // Brightness.
         still("brightness", [(0, .level(fixtures.brightness(0.55, nits: fixtures.nits(level: 0.55))))], at: 1)
         still("brightness-percent", [(0, .level(fixtures.brightness(0.55, nits: nil)))], at: 1)
-        still("brightness-wall-stretch", [(0, .level(fixtures.brightness(1, nits: 500, stretch: 0.6)))], at: 1)
-        still(
-            "brightness-xdr",
-            [(0, .level(fixtures.brightness(1, nits: fixtures.nits(level: 1, boost: 0.64), boost: 0.64)))], at: 1)
+        still("brightness-wall-stretch", [(0, .level(fixtures.brightness(1, nits: 500, stretch: 0.8)))], at: 1)
+        let xdr: [Step] = [(0, .level(fixtures.brightness(1, nits: fixtures.nits(level: 1, boost: 0.64), boost: 0.64)))]
+        still("brightness-xdr", xdr, at: 1)
         still(
             "brightness-xdr-ceiling",
             [(0, .level(fixtures.brightness(1, nits: 1000, boost: 0.82, ceiling: 1000)))], at: 1)
@@ -82,64 +91,54 @@ import SwiftUI
             "brightness-note", [(0, .level(fixtures.brightness(1, nits: 500, stretch: 0.7, note: "Battery low")))],
             at: 1)
 
-        // The song card, above the Dock.
-        still("card", [(0, .media(MediaHUD(item: fixtures.song, reason: .changed)))], at: 1.2)
-        still(
-            "card-paused",
-            [(0, .media(MediaHUD(item: paused(fixtures.song), reason: .paused)))], at: 1.2)
+        // The song card.
+        let card: [Step] = [(0, .media(MediaHUD(item: fixtures.song, reason: .changed)))]
+        still("card", card, at: 1.2)
+        still("card-paused", [(0, .media(MediaHUD(item: paused(fixtures.song), reason: .paused)))], at: 1.2)
         still("card-no-cover", [(0, .media(MediaHUD(item: fixtures.bare, reason: .changed)))], at: 1.2)
         still("card-live-stream", [(0, .media(MediaHUD(item: fixtures.stream, reason: .changed)))], at: 1.2)
         still("card-long-title", [(0, .media(MediaHUD(item: fixtures.longSong, reason: .changed)))], at: 1.2)
-        still("card-skip-chip", skips([10, 20], start: 67), at: 0.45)
+        still("card-skip-count", skips([10, 20], start: 67), at: 0.8)
+        still("card-skip-ghost", skips([10, 20], start: 67), at: 0.42)
         still("card-skip-back", skips([-10], start: 67), at: 0.9)
-        still(
-            "card-next-slide",
-            [
-                (0, .media(MediaHUD(item: fixtures.song, reason: .changed))),
-                (1.2, .media(MediaHUD(item: fixtures.nextSong, reason: .next, side: 1))),
-            ], at: 1.32)
+        let nextSong: [Step] = card + [(1.2, .media(MediaHUD(item: fixtures.nextSong, reason: .next, side: 1)))]
+        still("card-next-slide", nextSong, at: 1.27)
 
-        // Window placement, under the notch.
-        still("placement-fill", [(0, .placement(fixtures.placement(selected: 1, phase: .armed, visible: visible)))], at: 1)
+        // Window placement: the engine's eight slots, the outline on the screen where the window lands.
+        let start = fixtures.stripStart
+        func placement(_ path: [(Double, Int, Double)], layouts: [PlacementHUD.Layout] = fixtures.strip) -> [Step] {
+            path.enumerated().map { index, step in
+                (
+                    step.0,
+                    .placement(
+                        fixtures.placement(
+                            layouts, selected: step.1, lead: step.2, phase: index == 0 ? .armed : .scrubbing,
+                            visible: visible))
+                )
+            }
+        }
+        still("placement-fill", placement([(0, start, 0)]), at: 1)
+        still("placement-left-half", placement([(0, start, 0), (0.3, 1, 0)]), at: 1.2)
+        still("placement-leaning", placement([(0, start, 0), (0.3, 1, 0), (0.8, 1, -0.45)]), at: 1.5)
+        still("placement-restore", placement([(0, start, 0), (0.3, 1, 0)], layouts: fixtures.restoreStrip), at: 1.2)
+        still("placement-right-third", placement([(0, start, 0), (0.3, 7, 0)]), at: 1.2)
         still(
-            "placement-leaning-left",
-            [
-                (0, .placement(fixtures.placement(selected: 1, phase: .armed, visible: visible))),
-                (0.8, .placement(fixtures.placement(selected: 1, lead: -0.45, visible: visible))),
-            ], at: 1.6)
-        still(
-            "placement-left-half",
-            [
-                (0, .placement(fixtures.placement(selected: 1, phase: .armed, visible: visible))),
-                (0.5, .placement(fixtures.placement(selected: 0, visible: visible))),
-            ], at: 1.6)
-        still(
-            "placement-right-half",
-            [
-                (0, .placement(fixtures.placement(selected: 1, phase: .armed, visible: visible))),
-                (0.5, .placement(fixtures.placement(selected: 2, visible: visible))),
-            ], at: 1.6)
+            "placement-three", placement([(0, 1, 0), (0.3, 0, 0)], layouts: PlacementHUD.Layout.standard), at: 1.2)
         still(
             "placement-failure",
             [
                 (0, .placement(
-                    fixtures.placement(selected: 1, phase: .armed, visible: visible, failure: "No window to place")))
+                    fixtures.placement(selected: start, phase: .armed, visible: visible, failure: "No window to place")))
             ], at: 1)
 
-        // The switcher in the same strip: sound outputs and apps.
+        // The switcher: sound outputs and apps.
         still(
             "scrub-outputs",
             [(0, .scrub(ScrubHUD(items: fixtures.outputs, selected: 1, lead: 0, phase: .scrubbing)))], at: 1)
         still("scrub-apps", [(0, .scrub(ScrubHUD(items: fixtures.apps, selected: 2, lead: 0.3, phase: .scrubbing)))], at: 1)
 
-        // Toasts: in the corner of a double tap, or above the Dock.
-        still(
-            "toast-corner-right",
-            [(0, .toast(ActionToast(symbol: "speaker.slash.fill", title: "Muted", corner: .topRight)))], at: 0.8)
-        still(
-            "toast-corner-left",
-            [(0, .toast(ActionToast(symbol: "rectangle.3.group", title: "Mission Control", corner: .topLeft)))],
-            at: 0.8)
+        // Toasts.
+        still("toast", [(0, .toast(ActionToast(symbol: "rectangle.3.group", title: "Mission Control")))], at: 0.8)
         still(
             "toast-nothing-playing",
             [(0, .media(MediaHUD(item: nil, reason: .failed("Nothing is playing"))))], at: 0.8)
@@ -150,19 +149,27 @@ import SwiftUI
                     ActionToast(symbol: "moon.fill", title: "Do Not Disturb", failure: "Needs Accessibility access")))
             ], at: 0.8)
 
-        // Several at once, and the looks.
-        let together: [Step] = [
+        // One content morphing into another, half way.
+        let morph: [Step] = [
             (0, .level(fixtures.volume(0.62, output: fixtures.airPods))),
-            (0, .level(fixtures.brightness(1, nits: fixtures.nits(level: 1, boost: 0.64), boost: 0.64))),
-            (0, .media(MediaHUD(item: fixtures.song, reason: .changed))),
-            (0, .placement(fixtures.placement(selected: 0, visible: visible))),
+            (1, .media(MediaHUD(item: fixtures.song, reason: .changed))),
         ]
-        still("together", together, at: 1.2)
-        still("together-smoke", together, at: 1.2, glass: .lens)
-        still("together-light", together, at: 1.2, glass: .clear)
-        still("together-reduce-transparency", together, at: 1.2) { $0.mode = .solid }
-        still("together-increase-contrast", together, at: 1.2) { $0.contrast = true }
-        still("together-reduce-motion", together, at: 0.08, calm: true)
+        still("morph-volume-to-card", morph, at: 1.07)
+
+        // The looks, the accessibility settings.
+        still("look-smoke", card, at: 1.2, glass: .lens)
+        still("look-light", card, at: 1.2, glass: .clear)
+        still("look-smoke-brightness", xdr, at: 1, glass: .lens)
+        still("look-light-brightness", xdr, at: 1, glass: .clear)
+        still("reduce-transparency", card, at: 1.2) { $0.mode = .solid }
+        still("increase-contrast", card, at: 1.2) { $0.contrast = true }
+        still("reduce-motion-morph", morph, at: 1.07, calm: true)
+
+        // The README's pictures.
+        readme("hud-volume", [(0, .level(fixtures.volume(0.62, output: fixtures.airPods)))], at: 1)
+        readme("hud-brightness-boost", xdr, at: 1)
+        readme("hud-song-card", skips([10, 20], start: 67), at: 0.8)
+        readme("hud-window-placement", placement([(0, start, 0), (0.3, 1, 0)]), at: 1.2, whole: true)
 
         // Filmstrips of the main motions.
         let ramp: [Step] = stride(from: 0.0, through: 0.42, by: 1.0 / 120).map { time in
@@ -172,29 +179,42 @@ import SwiftUI
         }
         save(
             filmstrip(
-                "Volume: in from the right edge, then following the finger",
-                curves: [("edge in", Motion.edgeIn)], steps: ramp,
-                crop: CGRect(x: 1512 - 600, y: 236, width: 600, height: 510), desk: desk, look: look(.dock)),
-            "filmstrip-volume-enter")
+                "Enter: the island rises 10 pt above the Dock as it fades in from 96 %, the volume following the finger",
+                curves: [("island in", Motion.islandIn)], steps: ramp, crop: bottom, desk: desk, look: look(.dock)),
+            "filmstrip-enter")
         save(
             filmstrip(
-                "Song card: rising above the Dock, skip chip popping out and counting on",
-                curves: [("card rise", Motion.cardRise), ("chip pop", Motion.chipPop)],
-                steps: skips([10, 20], start: 67, gap: 0.3),
-                crop: CGRect(x: 756 - 390, y: 690, width: 780, height: 292), desk: desk, look: look(.dock)),
-            "filmstrip-card-rise")
+                "Morph: volume to song card on one surface; the volume blurs away, the card comes into focus",
+                curves: [("morph", Motion.islandMorph)], steps: morph, start: 1, crop: bottom, desk: desk,
+                look: look(.dock)),
+            "filmstrip-morph-volume-card")
         save(
             filmstrip(
-                "Window placement: the strip drops under the notch, the preview glides to the left half",
-                curves: [("strip drop", Motion.stripDrop), ("window move", Motion.windowMove)],
-                steps: [
-                    (0, .placement(fixtures.placement(selected: 1, phase: .armed, visible: visible))),
-                    (0.2, .placement(fixtures.placement(selected: 1, lead: -0.4, visible: visible))),
-                    (0.3, .placement(fixtures.placement(selected: 0, lead: 0, visible: visible))),
-                ],
-                end: 0.3 + Motion.windowMove.arrivalTime, crop: CGRect(origin: .zero, size: HUDScreen.sample.size),
+                "Window placement: the card morphs into eight slots, the outline glides from fill to the left half",
+                curves: [("morph", Motion.islandMorph), ("outline", Motion.outline)],
+                steps: card + placement([(0.6, start, 0), (0.75, 2, 0.3), (0.8, 1, 0)]), start: 0.6,
+                end: 0.8 + Motion.outline.arrivalTime, crop: CGRect(origin: .zero, size: HUDScreen.sample.size),
                 desk: desk, look: look(.dock)),
-            "filmstrip-placement-drop")
+            "filmstrip-placement")
+        save(
+            filmstrip(
+                "Exit: the island fades and sinks 6 pt",
+                curves: [("island out", Motion.islandOut)],
+                steps: [(0, .level(fixtures.volume(0.62, output: fixtures.airPods))), (1, .hide(immediately: true))],
+                start: 1, crop: bottom, desk: desk, look: look(.dock)),
+            "filmstrip-exit")
+        save(
+            filmstrip(
+                "Skip: the count pulses to +20 s as the line glides to the ghost mark",
+                curves: [("glide", Motion.glide), ("bump", Motion.bump)], steps: skips([10, 20], start: 67, gap: 0.5),
+                start: 0.5, crop: bottom, desk: desk, look: look(.dock)),
+            "filmstrip-skip")
+        save(
+            filmstrip(
+                "Next song: the content slides 8 pt the way the finger went as it crossfades",
+                curves: [("morph", Motion.islandMorph)], steps: nextSong, start: 1.2, crop: bottom, desk: desk,
+                look: look(.dock)),
+            "filmstrip-next-song")
         let boost: [Step] =
             [(0, .level(fixtures.brightness(1, nits: 500)))]
             + stride(from: 0.1, through: 0.3, by: 1.0 / 60).map { time in
@@ -203,38 +223,72 @@ import SwiftUI
             + [(0.31, .level(fixtures.brightness(1, nits: fixtures.nits(level: 1, boost: 0.12), boost: 0.12)))]
         save(
             filmstrip(
-                "Brightness: pulled past the wall, the XDR boost snaps in",
-                curves: [("chip pop", Motion.chipPop), ("glide", Motion.glide), ("release", Motion.release)],
-                steps: boost, start: 0.24, end: 0.31 + Motion.glide.arrivalTime, origin: 0.31,
-                crop: CGRect(x: 0, y: 236, width: 600, height: 510), desk: desk, look: look(.dock)),
-            "filmstrip-boost-snap")
+                "Brightness: pulled a few points past the wall, the XDR boost comes on in gold past the cap mark",
+                curves: [("glide", Motion.glide)], steps: boost, start: 0.2, end: 0.31 + Motion.glide.arrivalTime,
+                origin: 0.31, crop: bottom, desk: desk, look: look(.dock)),
+            "filmstrip-boost")
         save(
             filmstrip(
                 "Volume: the output changes from the speakers to AirPods",
-                curves: [("swap", Motion.swap)],
+                curves: [("glide", Motion.glide)],
                 steps: [
                     (0, .level(fixtures.volume(0.48))),
                     (1, .level(fixtures.volume(0.48, output: fixtures.airPods))),
-                ], start: 1, crop: CGRect(x: 1512 - 600, y: 236, width: 600, height: 510), desk: desk,
-                look: look(.dock)),
+                ], start: 1, crop: bottom, desk: desk, look: look(.dock)),
             "filmstrip-output-swap")
         save(
             filmstrip(
-                "Toast: popping out of its corner, then shrinking back into it",
-                curves: [("chip pop", Motion.chipPop), ("out", Motion.out)],
-                steps: [(0, .toast(ActionToast(symbol: "speaker.slash.fill", title: "Muted", corner: .topRight)))],
-                end: HUDTimeline.toastHold + Motion.out.arrivalTime,
-                crop: CGRect(x: 1512 - 600, y: 0, width: 600, height: 200), desk: desk, look: look(.dock)),
+                "Toast: the card morphs into a toast",
+                curves: [("morph", Motion.islandMorph)],
+                steps: card + [(1, .toast(ActionToast(symbol: "speaker.slash.fill", title: "Muted")))], start: 1,
+                crop: bottom, desk: desk, look: look(.dock)),
             "filmstrip-toast")
 
-        // The Settings Preview sequence, through the same timeline, at one moment of each part.
+        // The Settings Preview sequence, through the same timeline, at one moment of each content.
         let preview: [Step] = HUDPreview.script(now: HUDFixtures.reported, visible: visible)
         for (name, time) in [
-            ("volume", 1.8), ("brightness-boost", 4.2), ("card-skip", 6.7), ("placement", 8.55), ("toast", 10.0),
+            ("volume", 1.4), ("brightness-boost", 3.6), ("card-skip", 5.9), ("toast", 9.0), ("switcher", 10.1),
+            ("placement", 11.2), ("restore", 12.35),
         ] {
             still("preview-\(name)", preview, at: time)
         }
+        print(bounds(preview))
         return written
+    }
+
+    /// How far the island travels over the whole preview, sampled at 240 Hz: its rise and sink, its scale, and how much
+    /// its size changes from one sample to the next.
+    private static func bounds(_ steps: [Step]) -> String {
+        var timeline = HUDTimeline()
+        var index = 0
+        var lift: CGFloat = 0
+        var scale: CGFloat = 1
+        var morph: CGFloat = 0
+        var last: CGSize?
+        for tick in 0...Int(13.5 * 240) {
+            let time = Double(tick) / 240
+            while index < steps.count, steps[index].at <= time {
+                timeline.apply(
+                    steps[index].update, at: base + steps[index].at,
+                    date: HUDFixtures.reported.addingTimeInterval(steps[index].at))
+                index += 1
+            }
+            timeline.advance(to: base + time)
+            guard let island = timeline.frame(at: base + time).island else {
+                last = nil
+                continue
+            }
+            lift = max(lift, abs(island.lift))
+            scale = min(scale, island.scale)
+            if let last {
+                morph = max(morph, abs(island.size.width - last.width), abs(island.size.height - last.height))
+            }
+            last = island.size
+        }
+        let points = { (value: CGFloat) in Double(value).formatted(.number.precision(.fractionLength(1))) }
+        return "island over the preview: rises or sinks at most \(points(lift)) pt, scales down to "
+            + "\(Double(scale).formatted(.number.precision(.fractionLength(3)))), "
+            + "changes size at most \(points(morph)) pt in 1/240 s"
     }
 
     // MARK: Scripts
@@ -358,7 +412,7 @@ import SwiftUI
         text(
             "Springs: " + springs.joined(separator: "   ") + "   ·   frames every \(Int((step * 1000).rounded())) ms",
             at: CGPoint(x: margin, y: 64), points: 19, weight: .regular, colour: NSColor(white: 0.62, alpha: 1))
-        let first = curves.first?.curve ?? Motion.edgeIn
+        let first = curves.first?.curve ?? Motion.islandIn
         for (index, shot) in shots.enumerated() {
             let column = index % columns, row = index / columns
             let corner = CGPoint(
@@ -391,7 +445,8 @@ import SwiftUI
         return renderer.cgImage
     }
 
-    /// The desktop as frosted glass of `glass`'s look sees it: blurred, its light dimmed and its colour raised.
+    /// The desktop as the glass of `glass`'s look sees it: blurred enough that shapes go soft but stay, its colour
+    /// raised a little and its light kept nearly whole. The look's tint and the scrim go over it as the stand-in draws.
     private static func frosted(_ desk: CGImage, glass: GlassLook) -> CGImage? {
         let recipe = glass.standIn
         let image = CIImage(cgImage: desk)
@@ -401,7 +456,7 @@ import SwiftUI
         let light = CGFloat(recipe.light)
         let toned =
             blurred
-            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.5])
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: recipe.saturation])
             .applyingFilter(
                 "CIColorMatrix",
                 parameters: [
@@ -409,8 +464,27 @@ import SwiftUI
                     "inputGVector": CIVector(x: 0, y: light, z: 0, w: 0),
                     "inputBVector": CIVector(x: 0, y: 0, z: light, w: 0),
                 ])
-        // Worked on the encoded values, not in linear light, as the mockup's CSS filters are.
+        // Worked on the encoded values, not in linear light, as CSS filters are.
         return CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(toned, from: image.extent)
+    }
+
+    /// `image` (a whole screen at 2×) cut to `rect`, in points.
+    private static func crop(_ image: CGImage, _ rect: CGRect) -> CGImage? {
+        image.cropping(to: CGRect(x: rect.minX * 2, y: rect.minY * 2, width: rect.width * 2, height: rect.height * 2))
+    }
+
+    /// `image` drawn at `factor` of its size.
+    private static func scaled(_ image: CGImage, by factor: CGFloat) -> CGImage? {
+        let width = Int(CGFloat(image.width) * factor)
+        let height = Int(CGFloat(image.height) * factor)
+        guard
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }
 

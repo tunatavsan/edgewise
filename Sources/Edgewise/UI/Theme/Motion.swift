@@ -61,25 +61,25 @@ enum Motion {
     /// The gap between two rows of the result arriving, seconds.
     static let revealStagger = 0.04
 
-    // The HUD's own changes, from the approved mockup. Each element enters from its own screen edge and leaves toward
-    // it; these are the springs it travels on, run by the HUD's display link (`MotionTrack`).
-    /// A level capsule and its tag sliding in from their screen edge.
-    static let edgeIn = Curve(response: 0.42, damping: 0.8)
-    /// Anything of the HUD leaving toward its edge: no overshoot, so nothing bounces on its way out.
-    static let out = Curve(response: 0.34, damping: 1)
-    /// The song card rising from just above the Dock.
-    static let cardRise = Curve(response: 0.5, damping: 0.8)
-    /// Something small popping out: the skip chip, the XDR badge, a toast. Feedback, so it overshoots.
-    static let chipPop = Curve(response: 0.3, damping: 0.62)
-    /// A mark gliding to where it is going: the progress line after a skip, the top strip's highlight, the boost
-    /// re-scaling the brightness track.
-    static let glide = Curve(response: 0.45, damping: 0.9)
-    /// The top strip dropping from under the notch or the menu bar.
-    static let stripDrop = Curve(response: 0.44, damping: 0.82)
-    /// The window placement preview moving between layouts on the screen.
-    static let windowMove = Curve(response: 0.5, damping: 0.86)
-    /// A rubber pull let go: back with one small ring.
-    static let release = Curve(response: 0.34, damping: 0.55)
+    // The HUD island's changes, run by its display link (`MotionTrack`). Calm on purpose: nothing overshoots enough to
+    // see, nothing but the placement outline travels more than about 12 pt, and the island never wobbles.
+    /// The island coming up: it rises 10 pt into place and grows from 96 % as it fades in (about 280 ms).
+    static let islandIn = Curve(response: 0.32, damping: 0.92)
+    /// The island changing from one content to another: its width, height and corners, critically damped (about
+    /// 320 ms); the old content blurs and fades as the new one comes into focus on the same curve.
+    static let islandMorph = Curve(response: 0.3, damping: 1)
+    /// The island going: it fades and sinks 6 pt (about 220 ms).
+    static let islandOut = Curve(response: 0.21, damping: 1)
+    /// A value gliding where it goes: the progress line after a skip, the strip's highlight, the boost re-scaling the
+    /// bar, a pull let go, a label or play state replaced in place (about 260 ms).
+    static let glide = Curve(response: 0.28, damping: 0.95)
+    /// The window placement outline moving between targets on the screen; the one thing allowed to travel far.
+    static let outline = Curve(response: 0.34, damping: 1)
+    /// A count's pulse: kicked by `bumpKick` and critically damped, so it grows to 6 % and settles back without
+    /// going under.
+    static let bump = Curve(response: 0.34, damping: 1)
+    /// The speed that gives `bump` a 6 % peak: 6 % × ω × e, with ω = 2π / response.
+    static let bumpKick = 0.06 * (2 * Double.pi / bump.response) * exp(1.0)
 
     /// Every spring's stand-in under Reduce Motion: a short fade, nothing moving.
     static let crossfade = Animation.easeInOut(duration: 0.16)

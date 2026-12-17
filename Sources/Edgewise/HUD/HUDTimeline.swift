@@ -22,13 +22,21 @@ final class HUDPicture: Equatable, @unchecked Sendable {
     }
 }
 
+/// What the island can show. Volume and brightness are apart so one can crossfade into the other; toasts take turns
+/// in two slots so one toast can crossfade into the next.
+enum IslandContent: Hashable {
+    case volume, brightness, card, placement, scrub
+    case toast(Int)
+}
+
 /// Everything the HUD shows and how it moves, as a function of time. Updates and the clock go in; `frame(at:)` says
-/// where every part stands at any moment. It owns no window, timer or view: the controller feeds it the display's
+/// where everything stands at any moment. It owns no window, timer or view: the controller feeds it the display's
 /// frame times, snapshots and filmstrips feed it their own, and both draw the same frames.
 ///
-/// Each part belongs to its own screen edge and lives on its own: the volume on the right, brightness on the left,
-/// the song card above the Dock, window placement and the switcher under the notch, toasts in their corner. Several
-/// can be up at once.
+/// The HUD is one island: a single glass surface at the bottom centre, above the Dock. It shows one content at a
+/// time and the newest wins. When the content changes, the same surface morphs its width, height and corners on one
+/// critically damped spring while the old content blurs and fades and the new one comes into focus. Window placement
+/// also draws an outline on the screen where the window will land; nothing else leaves the island.
 struct HUDTimeline {
     private(set) var appearance = AppearanceSettings()
     /// Reduce Motion: every change is a short crossfade and nothing travels.
@@ -38,11 +46,13 @@ struct HUDTimeline {
     /// The wall clock is `time` plus this, for a song's position.
     private var dateOffset = Date.timeIntervalSinceReferenceDate
 
-    private var levels: [HUDSide: LevelElement] = [:]
+    private var island: IslandElement?
+    // The contents on the island: the current one, and any still fading out. Each goes once it has faded.
+    private var levels: [IslandContent: LevelElement] = [:]
     private var card: CardElement?
     private var placement: PlacementElement?
     private var scrub: ScrubElement?
-    private var toasts: [ToastElement] = []
+    private var toasts: [ToastElement?] = [nil, nil]
     private var serial = 0
 
     // MARK: Timing
@@ -58,13 +68,13 @@ struct HUDTimeline {
     static let levelIdle = 5.0
     /// A touch that never became a slide leaves sooner than the setting says.
     static let peekLinger = 0.45
-    /// A pull nobody holds (a key pressed at the wall) stays out this long, then springs back.
+    /// A pull nobody holds (a key pressed at the wall) stays out this long, then eases back.
     static let pullHold = 0.14
-    /// The switcher after the finger lifts: a pick pops, then the strip goes.
+    /// The switcher after the finger lifts: the pick pulses, then the island goes.
     static let pickLinger = 0.2
     /// Window placement that could not be done keeps its reason on screen this long.
     static let failureLinger = 1.6
-    /// A playing song's line and clock move on at least this often while the card is up.
+    /// A playing song's line and clock move on at least this often while the card shows.
     static let clockTick = 0.2
 
     // MARK: Settings
@@ -72,8 +82,11 @@ struct HUDTimeline {
     mutating func configure(_ appearance: AppearanceSettings, at now: Double) {
         advance(to: max(now, time))
         self.appearance = appearance
-        if !appearance.showHUD { for side in levels.keys { leaveLevel(side) } }
-        if !appearance.showSongCard { leaveCard() }
+        switch island?.current {
+        case .volume, .brightness: if !appearance.showHUD { leave() }
+        case .card: if !appearance.showSongCard { leave() }
+        default: break
+        }
     }
 
     // MARK: Updates
@@ -89,7 +102,111 @@ struct HUDTimeline {
         case .scrub(let hud): showScrub(hud)
         case .placement(let hud): showPlacement(hud)
         case .toast(let toast): showToast(toast, caution: toast.failure != nil)
-        case .hide(let immediately): hideLevels(immediately: immediately)
+        case .hide(let immediately): hideLevel(immediately: immediately)
+        }
+    }
+
+    // MARK: The island
+
+    /// Puts `content` on the island: up from nothing, back while it leaves, or in place of what it shows. The content's
+    /// element must be stored first; its size gives the island's.
+    private mutating func present(_ content: IslandContent) {
+        let shape = shape(of: content)
+        guard var island else {
+            var island = IslandElement(current: content, shape: shape)
+            island.presence.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
+            island.lift.set(calm ? 0 : HUDMetrics.enterRise, at: time)
+            island.lift.aim(0, Motion.islandIn, at: time, calm: calm, label: "island in")
+            island.scale.set(calm ? 1 : HUDMetrics.enterScale, at: time)
+            island.scale.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
+            self.island = island
+            // Coming up, the island's own fade brings the content; it does not fade a second time inside it.
+            shown(content) { [time] in $0.set(1, at: time) }
+            return
+        }
+        if island.leaving {
+            // Back while it leaves: up again from where it is, with the speed it has.
+            island.leaving = false
+            island.presence.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
+            island.lift.aim(0, Motion.islandIn, at: time, calm: calm, label: "island in")
+            island.scale.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
+        }
+        let previous = island.current
+        island.current = content
+        island.width.follow(shape.size.width, Motion.islandMorph, at: time, calm: calm, label: "morph")
+        island.height.follow(shape.size.height, Motion.islandMorph, at: time, calm: calm, label: "morph")
+        island.radius.follow(shape.radius, Motion.islandMorph, at: time, calm: calm, label: "morph")
+        self.island = island
+        if previous != content {
+            shown(previous) { [time, calm] in $0.aim(0, Motion.islandMorph, at: time, calm: calm, label: "content out") }
+        }
+        shown(content) { [time, calm] in $0.follow(1, Motion.islandMorph, at: time, calm: calm, label: "content in") }
+    }
+
+    /// The island goes: it fades and sinks a little, and everything on it goes with it.
+    private mutating func leave() {
+        guard var island, !island.leaving else { return }
+        island.leaving = true
+        island.leaveAt = nil
+        island.presence.aim(0, Motion.islandOut, at: time, calm: calm, label: "island out")
+        island.lift.aim(calm ? 0 : HUDMetrics.exitSink, Motion.islandOut, at: time, calm: calm, label: "island out")
+        island.scale.aim(calm ? 1 : HUDMetrics.exitScale, Motion.islandOut, at: time, calm: calm, label: "island out")
+        self.island = island
+        placement?.outlineFade.aim(0, Motion.islandOut, at: time, calm: calm, label: "outline out")
+    }
+
+    /// When the island goes by itself, unless something new comes first.
+    private mutating func hold(_ seconds: Double?) {
+        island?.leaveAt = seconds.map { time + $0 }
+    }
+
+    /// The island's size and corner radius for `content`.
+    private func shape(of content: IslandContent) -> (size: CGSize, radius: CGFloat) {
+        switch content {
+        case .volume, .brightness:
+            return (HUDMetrics.level, HUDMetrics.level.height / 2)
+        case .card:
+            return (HUDMetrics.card, HUDMetrics.cardRadius)
+        case .placement:
+            let width = placement?.width ?? HUDMetrics.stripMinWidth
+            return (CGSize(width: width, height: HUDMetrics.stripHeight), HUDMetrics.stripRadius)
+        case .scrub:
+            let width = scrub?.width ?? HUDMetrics.stripMinWidth
+            return (CGSize(width: width, height: HUDMetrics.stripHeight), HUDMetrics.stripRadius)
+        case .toast(let slot):
+            let size = toasts[slot]?.size ?? CGSize(width: HUDMetrics.toastMinWidth, height: HUDMetrics.toastHeight)
+            return (size, size.height / 2)
+        }
+    }
+
+    /// Runs `change` on how far `content` is shown, if it is on the island.
+    private mutating func shown(_ content: IslandContent, _ change: (inout MotionTrack) -> Void) {
+        switch content {
+        case .volume, .brightness:
+            if var element = levels[content] {
+                change(&element.shown)
+                levels[content] = element
+            }
+        case .card:
+            if var element = card {
+                change(&element.shown)
+                card = element
+            }
+        case .placement:
+            if var element = placement {
+                change(&element.shown)
+                placement = element
+            }
+        case .scrub:
+            if var element = scrub {
+                change(&element.shown)
+                scrub = element
+            }
+        case .toast(let slot):
+            if var element = toasts[slot] {
+                change(&element.shown)
+                toasts[slot] = element
+            }
         }
     }
 
@@ -98,74 +215,57 @@ struct HUDTimeline {
     private mutating func showLevel(_ hud: LevelHUD) {
         guard appearance.showHUD, hud.action != .off else { return }
         if hud.phase == .peek, !appearance.showOnTouch { return }
-        let side: HUDSide = hud.action == .volume ? .right : .left
+        let content: IslandContent = hud.action == .volume ? .volume : .brightness
         let name = hud.action == .volume ? "volume" : "brightness"
         let boosted = hud.boost != nil
         let device = hud.device.map { DeviceLabel(name: $0, kind: hud.deviceKind) }
-        guard var element = levels[side], !element.leaving else {
-            // Coming in, or back while it leaves: in from its edge, from wherever it is.
-            var element = levels[side] ?? LevelElement(hud: hud, label: name)
-            element.presence.aim(1, Motion.edgeIn, at: time, calm: calm, label: "\(name) in")
-            element.leaving = false
+        if var element = levels[content] {
+            // The pull follows the finger; let go, it eases back.
+            if abs(hud.stretch - element.stretch.target) > 1e-9 {
+                if hud.stretch < element.stretch.target - 0.12 {
+                    element.stretch.aim(hud.stretch, Motion.glide, at: time, calm: calm, label: "\(name) release")
+                } else {
+                    element.stretch.set(hud.stretch, at: time)
+                }
+            }
+            if boosted != (element.boost.target == 1) {
+                element.boost.aim(boosted ? 1 : 0, Motion.glide, at: time, calm: calm, label: "boost")
+                element.rescale.aim(boosted ? 1 : 0, Motion.glide, at: time, calm: calm, label: "boost")
+            }
+            if let device, let shown = element.device, device != shown {
+                element.previousDevice = shown
+                element.deviceSwap.set(0, at: time)
+                element.deviceSwap.aim(1, Motion.glide, at: time, calm: calm, label: "output swap")
+            }
+            if device != nil { element.device = device }
+            element.hud = hud
+            element.relaxAt = nil
+            levels[content] = element
+        } else {
+            var element = LevelElement(hud: hud)
             element.stretch.set(hud.stretch, at: time)
             element.boost.set(boosted ? 1 : 0, at: time)
             element.rescale.set(boosted ? 1 : 0, at: time)
             element.device = device
-            element.previousDevice = nil
-            element.deviceSwap.set(1, at: time)
-            element.hud = hud
-            element.leaveAt = time + appearance.hideDelay + Self.levelIdle
-            element.relaxAt = nil
-            levels[side] = element
-            return
+            levels[content] = element
         }
-        // The pull follows the finger; let go, it springs back with one ring.
-        if abs(hud.stretch - element.stretch.target) > 1e-9 {
-            if hud.stretch < element.stretch.target - 0.12 {
-                element.stretch.aim(hud.stretch, Motion.release, at: time, calm: calm, label: "\(name) release")
-            } else {
-                element.stretch.set(hud.stretch, at: time)
-            }
-        }
-        if boosted != (element.boost.target == 1) {
-            element.boost.aim(
-                boosted ? 1 : 0, boosted ? Motion.chipPop : Motion.out, at: time, calm: calm,
-                label: boosted ? "boost snap" : "boost off")
-            element.rescale.aim(boosted ? 1 : 0, Motion.glide, at: time, calm: calm, label: "boost rescale")
-        }
-        if let device, let shown = element.device, device != shown {
-            element.previousDevice = shown
-            element.deviceSwap.set(0, at: time)
-            element.deviceSwap.aim(1, Motion.swap, at: time, calm: calm, label: "output swap")
-        }
-        if device != nil { element.device = device }
-        element.hud = hud
-        element.leaveAt = time + appearance.hideDelay + Self.levelIdle
-        element.relaxAt = nil
-        levels[side] = element
+        present(content)
+        hold(appearance.hideDelay + Self.levelIdle)
     }
 
-    private mutating func hideLevels(immediately: Bool) {
-        for side in levels.keys {
-            guard var element = levels[side], !element.leaving else { continue }
-            if immediately {
-                leaveLevel(side)
-                continue
-            }
-            let delay = appearance.hideDelay
-            element.leaveAt = time + (element.hud.phase == .peek ? min(delay, Self.peekLinger) : delay)
-            if element.hud.stretch > 0, element.hud.boost == nil { element.relaxAt = time + Self.pullHold }
-            levels[side] = element
+    /// The finger lifted from an edge (or a key was let go): the level stays for the hide delay, a touch that never
+    /// slid for less.
+    private mutating func hideLevel(immediately: Bool) {
+        guard let island, !island.leaving, island.current == .volume || island.current == .brightness,
+            var element = levels[island.current]
+        else { return }
+        if immediately { return leave() }
+        let delay = appearance.hideDelay
+        hold(element.hud.phase == .peek ? min(delay, Self.peekLinger) : delay)
+        if element.hud.stretch > 0, element.hud.boost == nil {
+            element.relaxAt = time + Self.pullHold
+            levels[island.current] = element
         }
-    }
-
-    private mutating func leaveLevel(_ side: HUDSide) {
-        guard var element = levels[side], !element.leaving else { return }
-        element.leaving = true
-        element.leaveAt = nil
-        element.relaxAt = nil
-        element.presence.aim(0, Motion.out, at: time, calm: calm, label: "\(element.name) out")
-        levels[side] = element
     }
 
     // MARK: Card
@@ -189,27 +289,14 @@ struct HUDTimeline {
         let face = SongFace(id: serial, item: item, cover: cover)
         serial += 1
 
-        guard var element = card, !element.leaving else {
-            var element = card ?? CardElement(media: hud, item: item, song: face, playing: playing)
-            element.rise.aim(1, Motion.cardRise, at: time, calm: calm, label: "card rise")
-            element.leaving = false
-            element.media = hud
-            element.item = item
-            element.song = face
+        guard var element = card else {
+            var element = CardElement(media: hud, item: item, song: face, playing: playing)
             element.coverKey = HUDPicture.key(for: item)
-            element.previousSong = nil
-            element.songSwap.set(1, at: time)
-            element.playing = playing
-            element.wasPlaying = nil
-            element.playSwap.set(1, at: time)
-            element.previousCover = nil
-            element.coverSwap.set(1, at: time)
-            element.correction.set(0, at: time)
             element.target = hud.targetPosition.map { ($0, time) }
-            element.chips = []
-            element.leaveAt = time + Self.hold(for: hud.reason)
             card = element
-            if case .skipped(let total) = hud.reason { skipChip(total: total) }
+            present(.card)
+            hold(Self.hold(for: hud.reason))
+            if case .skipped(let total) = hud.reason { skipCount(total: total) }
             return
         }
 
@@ -219,22 +306,23 @@ struct HUDTimeline {
             hud.reason == element.media.reason && hud.side == element.media.side
             && hud.targetPosition == element.media.targetPosition && item.isSameItem(as: element.item)
         if !item.isSameItem(as: element.item) {
-            // Another song: the old one leaves the way the finger went, or rises away if it changed by itself.
+            // Another song: the card's content slides a few points the way the finger went as it crossfades, or rises
+            // a little if the song changed by itself.
             element.previousSong = element.song
+            element.previousTimes = times(of: element, at: time)
             element.song = face
             element.coverKey = HUDPicture.key(for: item)
             element.previousCover = nil
             element.coverSwap.set(1, at: time)
             let side = hud.side ?? (hud.reason == .previous ? -1 : hud.reason == .next ? 1 : nil)
-            element.change = side.map { .sideways($0) } ?? .rise
+            element.change = side.map { .sideways($0 < 0 ? -1 : 1) } ?? .rise
             element.songSwap.set(0, at: time)
             element.songSwap.aim(
-                1, side == nil ? Motion.swap : Motion.push, at: time, calm: calm,
-                label: side == nil ? "song swap" : "song slide")
+                1, Motion.islandMorph, at: time, calm: calm, label: side == nil ? "song swap" : "song slide")
             element.correction.set(0, at: time)
             element.item = item
             element.target = hud.targetPosition.map { ($0, time) }
-            for index in element.chips.indices { leaveChip(&element.chips[index]) }
+            element.leaveSkip(at: time, calm: calm)
         } else {
             if let cover { element.showCover(cover, at: time, calm: calm) }
             element.coverKey = HUDPicture.key(for: item)
@@ -249,7 +337,7 @@ struct HUDTimeline {
                     if let position = hud.targetPosition { element.target = (position, time) }
                 default:
                     element.target = hud.targetPosition.map { ($0, time) }
-                    for index in element.chips.indices { leaveChip(&element.chips[index]) }
+                    element.leaveSkip(at: time, calm: calm)
                 }
             }
             // The line stays where it was drawn and glides to where the song now is, keeping its speed.
@@ -263,15 +351,14 @@ struct HUDTimeline {
             element.wasPlaying = element.playing
             element.playing = playing
             element.playSwap.set(0, at: time)
-            element.playSwap.aim(1, Motion.chipPop, at: time, calm: calm, label: "play state")
+            element.playSwap.aim(1, Motion.glide, at: time, calm: calm, label: "play state")
         }
-        if again {
-            card = element
-            return
-        }
-        element.leaveAt = time + Self.hold(for: hud.reason)
         card = element
-        if case .skipped(let total) = hud.reason { skipChip(total: total) }
+        // A late cover does not bring back a card another content has replaced, nor keep it longer.
+        if again { return }
+        present(.card)
+        hold(Self.hold(for: hud.reason))
+        if case .skipped(let total) = hud.reason { skipCount(total: total) }
     }
 
     /// A cover decoded after its card went up: it takes the placeholder's place quickly, if the card still shows its
@@ -283,35 +370,25 @@ struct HUDTimeline {
         card = element
     }
 
-    /// A skip tap: the chip on the tap's side pops out, or counts on and bounces if it is there already.
-    private mutating func skipChip(total: Double) {
+    /// A skip tap: the count takes the remaining time's place on the card, or counts on with a small pulse if it is
+    /// there already.
+    private mutating func skipCount(total: Double) {
         guard var element = card else { return }
-        let current = element.chips.last { !$0.leaving }
-        let forward = total == 0 ? (current?.forward ?? true) : total > 0
-        if let index = element.chips.lastIndex(where: { !$0.leaving && $0.forward == forward }) {
-            element.chips[index].total = total
-            element.chips[index].landed.aim(1, Motion.chipPop, at: time, calm: calm, kick: -3.5, label: "chip bump")
+        let forward = total == 0 ? (element.skip?.forward ?? true) : total > 0
+        if var skip = element.skip, !skip.leaving {
+            skip.total = total
+            skip.forward = forward
+            skip.bump.aim(0, Motion.bump, at: time, calm: calm, kick: Motion.bumpKick, label: "skip bump")
+            element.skip = skip
         } else {
-            for index in element.chips.indices { leaveChip(&element.chips[index]) }
-            var chip = ChipElement(forward: forward, total: total, step: max(abs(total), 1))
-            chip.landed.aim(1, Motion.chipPop, at: time, calm: calm, label: "chip pop")
-            element.chips.append(chip)
+            var skip = element.skip ?? SkipElement(forward: forward, total: total, step: max(abs(total), 1))
+            if skip.leaving { skip.step = max(abs(total), 1) }
+            skip.leaving = false
+            skip.forward = forward
+            skip.total = total
+            skip.presence.aim(1, Motion.glide, at: time, calm: calm, label: "skip in")
+            element.skip = skip
         }
-        card = element
-    }
-
-    private func leaveChip(_ chip: inout ChipElement) {
-        guard !chip.leaving else { return }
-        chip.leaving = true
-        chip.landed.aim(0, Motion.out, at: time, calm: calm, label: "chip out")
-    }
-
-    private mutating func leaveCard() {
-        guard var element = card, !element.leaving else { return }
-        element.leaving = true
-        element.leaveAt = nil
-        element.rise.aim(0, Motion.out, at: time, calm: calm, label: "card out")
-        for index in element.chips.indices { leaveChip(&element.chips[index]) }
         card = element
     }
 
@@ -342,165 +419,146 @@ struct HUDTimeline {
 
     func date(at moment: Double) -> Date { Date(timeIntervalSinceReferenceDate: dateOffset + moment) }
 
-    // MARK: Top edge
+    /// The line and the clock as drawn at `moment`; nil without a length (a live stream).
+    private func times(of element: CardElement, at moment: Double) -> SongTimes? {
+        guard let shown = displayedProgress(of: element, at: moment), let duration = element.item.duration,
+            duration > 0
+        else { return nil }
+        // The clock reads where the line is; the ghost shows where it is going.
+        return SongTimes(progress: shown, elapsed: shown * duration, duration: duration)
+    }
+
+    // MARK: Window placement
 
     private mutating func showPlacement(_ hud: PlacementHUD) {
         guard !hud.layouts.isEmpty else { return }
         let selected = min(max(hud.selected, 0), hud.layouts.count - 1)
         let label = hud.failure ?? hud.layouts[selected].title
-        if scrub != nil { leaveScrub() }
-        var element: PlacementElement
-        if let existing = placement, !existing.leaving {
-            element = existing
-        } else {
+        let fresh = placement == nil || island?.current != .placement || island?.leaving != false
+        if fresh {
             switch hud.phase {
             case .committed, .cancelled:
                 // A lift with no strip on show (it never armed): only a failure is worth a word.
                 guard hud.failure != nil else { return }
             case .armed, .scrubbing: break
             }
-            element = placement ?? PlacementElement(hud: hud, index: Double(selected), label: label)
-            element.drop.aim(1, Motion.stripDrop, at: time, calm: calm, label: "strip drop")
-            element.leaving = false
-            element.previewFade.set(1, at: time)
-            element.leaveAt = nil
         }
+        var element = placement ?? PlacementElement(hud: hud, index: Double(selected), label: label)
+        if fresh { element.outlineFade.follow(1, Motion.glide, at: time, calm: calm, label: "outline in") }
         let lead = min(max(hud.lead, -1), 1)
         element.highlight.follow(
             Double(selected) + lead * HUDMetrics.highlightLean, Motion.glide, at: time, calm: calm,
             label: "highlight glide")
-        element.preview.follow(
-            Double(selected) + lead * HUDMetrics.previewLean, Motion.windowMove, at: time, calm: calm,
-            label: "preview glide")
+        element.outline.follow(
+            Double(selected) + lead * HUDMetrics.outlineLean, Motion.outline, at: time, calm: calm,
+            label: "outline glide")
         if label != element.label {
             element.previousLabel = element.label
             element.label = label
             element.labelSwap.set(0, at: time)
-            element.labelSwap.aim(1, Motion.swap, at: time, calm: calm, label: "label swap")
+            element.labelSwap.aim(1, Motion.glide, at: time, calm: calm, label: "label swap")
+        }
+        if fresh || hud.layouts != element.hud.layouts || hud.targets != element.hud.targets
+            || hud.screen != element.hud.screen || hud.failure != element.hud.failure
+        {
+            element.measure(hud)
         }
         element.hud = hud
+        placement = element
+        present(.placement)
         switch hud.phase {
         case .armed, .scrubbing:
-            element.leaveAt = nil
+            hold(nil)
         case .committed:
-            // The engine moves the window now: the preview fades as it goes, the strip goes back up.
-            element.previewFade.aim(0, Motion.out, at: time, calm: calm, label: "preview fade")
-            placement = element
-            return leavePlacement()
+            // The engine moves the window now: the outline fades as it goes, and so does the island.
+            leave()
         case .cancelled:
-            element.previewFade.aim(0, Motion.out, at: time, calm: calm, label: "preview fade")
-            if hud.failure != nil {
-                element.leaveAt = time + Self.failureLinger
-            } else {
-                placement = element
-                return leavePlacement()
-            }
+            placement?.outlineFade.aim(0, Motion.islandOut, at: time, calm: calm, label: "outline out")
+            if hud.failure != nil { hold(Self.failureLinger) } else { leave() }
         }
-        placement = element
     }
 
-    private mutating func leavePlacement() {
-        guard var element = placement, !element.leaving else { return }
-        element.leaving = true
-        element.leaveAt = nil
-        element.drop.aim(0, Motion.out, at: time, calm: calm, label: "strip out")
-        placement = element
-    }
+    // MARK: Switcher
 
     private mutating func showScrub(_ hud: ScrubHUD) {
         guard !hud.items.isEmpty else { return }
         let selected = min(max(hud.selected, 0), hud.items.count - 1)
-        if placement != nil { leavePlacement() }
-        var element: ScrubElement
-        if let existing = scrub, !existing.leaving {
-            element = existing
-        } else {
-            guard hud.phase == .armed || hud.phase == .scrubbing else { return }
-            element = scrub ?? ScrubElement(hud: hud, index: Double(selected))
-            element.drop.aim(1, Motion.stripDrop, at: time, calm: calm, label: "strip drop")
-            element.leaving = false
-            element.pick.set(0, at: time)
-        }
+        let fresh = scrub == nil || island?.current != .scrub || island?.leaving != false
+        if fresh, hud.phase != .armed, hud.phase != .scrubbing { return }
+        var element = scrub ?? ScrubElement(hud: hud, index: Double(selected))
         let lead = min(max(hud.lead, -1), 1)
         element.highlight.follow(
             Double(selected) + lead * HUDMetrics.highlightLean, Motion.glide, at: time, calm: calm,
             label: "highlight glide")
-        element.hud = hud
-        switch hud.phase {
-        case .armed, .scrubbing:
-            element.leaveAt = nil
-        case .committed:
-            element.pick.aim(1, Motion.chipPop, at: time, calm: calm, label: "pick pop")
-            element.leaveAt = time + Self.pickLinger
-        case .cancelled:
-            scrub = element
-            return leaveScrub()
+        if hud.phase == .committed, element.hud.phase != .committed {
+            element.pick.aim(0, Motion.bump, at: time, calm: calm, kick: Motion.bumpKick, label: "pick bump")
         }
+        if fresh || hud.items != element.hud.items { element.width = ScrubFrame.width(of: hud.items) }
+        element.hud = hud
         scrub = element
-    }
-
-    private mutating func leaveScrub() {
-        guard var element = scrub, !element.leaving else { return }
-        element.leaving = true
-        element.leaveAt = nil
-        element.drop.aim(0, Motion.out, at: time, calm: calm, label: "strip out")
-        scrub = element
+        present(.scrub)
+        switch hud.phase {
+        case .armed, .scrubbing: hold(nil)
+        case .committed: hold(Self.pickLinger)
+        case .cancelled: leave()
+        }
     }
 
     // MARK: Toasts
 
     private mutating func showToast(_ toast: ActionToast, caution: Bool) {
-        for index in toasts.indices where !toasts[index].leaving { leaveToast(index) }
-        var element = ToastElement(id: serial, toast: toast, caution: caution)
+        // The corner of a double tap (`ActionToast.corner`) is ignored: every toast shows in the island.
+        let slot: Int
+        if case .toast(let current) = island?.current {
+            slot = 1 - current
+        } else {
+            // The slot nothing shows in, or the fainter of the two.
+            let faint = toasts.map { $0?.shown.value(at: time) ?? -1 }
+            slot = faint[0] <= faint[1] ? 0 : 1
+        }
+        toasts[slot] = ToastElement(id: serial, toast: toast, caution: caution)
         serial += 1
-        element.presence.aim(1, Motion.chipPop, at: time, calm: calm, label: "toast in")
-        element.leaveAt = time + (caution || toast.failure != nil ? Self.cautionHold : Self.toastHold)
-        toasts.append(element)
-        if toasts.count > 3 { toasts.removeFirst(toasts.count - 3) }
-    }
-
-    private mutating func leaveToast(_ index: Int) {
-        toasts[index].leaving = true
-        toasts[index].leaveAt = nil
-        toasts[index].presence.aim(0, Motion.out, at: time, calm: calm, label: "toast out")
+        present(.toast(slot))
+        hold(caution ? Self.cautionHold : Self.toastHold)
     }
 
     // MARK: Time
 
     /// Something is on screen, coming or going.
-    var isUp: Bool { !levels.isEmpty || card != nil || placement != nil || scrub != nil || !toasts.isEmpty }
+    var isUp: Bool { island != nil }
 
     /// The changes on their way at `moment`, by name, for the display link and the frame log.
     func moving(at moment: Double) -> [String] {
         var names: [String] = []
         func check(_ track: MotionTrack) { if track.isMoving(at: moment) { names.append(track.label) } }
+        if let island {
+            [island.presence, island.lift, island.scale, island.width, island.height, island.radius].forEach(check)
+        }
         for element in levels.values {
-            [element.presence, element.stretch, element.boost, element.rescale, element.deviceSwap].forEach(check)
+            [element.shown, element.stretch, element.boost, element.rescale, element.deviceSwap].forEach(check)
         }
         if let card {
-            [card.rise, card.songSwap, card.playSwap, card.coverSwap, card.correction].forEach(check)
-            card.chips.forEach { check($0.landed) }
+            [card.shown, card.songSwap, card.playSwap, card.coverSwap, card.correction].forEach(check)
+            if let skip = card.skip { [skip.presence, skip.bump].forEach(check) }
         }
         if let placement {
-            [placement.drop, placement.highlight, placement.preview, placement.previewFade, placement.labelSwap]
+            [placement.shown, placement.highlight, placement.outline, placement.outlineFade, placement.labelSwap]
                 .forEach(check)
         }
-        if let scrub { [scrub.drop, scrub.highlight, scrub.pick].forEach(check) }
-        toasts.forEach { check($0.presence) }
+        if let scrub { [scrub.shown, scrub.highlight, scrub.pick].forEach(check) }
+        for toast in toasts { if let toast { check(toast.shown) } }
         return names
     }
 
-    /// The next moment something happens without an update: a part's time is up, a pull springs back, a playing
+    /// The next moment something happens without an update: the island's time is up, a pull eases back, a playing
     /// song's clock moves on.
     var nextDeadline: Double? {
         var times: [Double] = []
-        for element in levels.values { times += [element.leaveAt, element.relaxAt].compactMap { $0 } }
-        if let card {
-            if let leaveAt = card.leaveAt { times.append(leaveAt) }
-            if !card.leaving, card.playing, card.item.duration != nil { times.append(time + Self.clockTick) }
+        if let leaveAt = island?.leaveAt { times.append(leaveAt) }
+        times += levels.values.compactMap(\.relaxAt)
+        if let card, island?.current == .card, island?.leaving == false, card.playing, card.item.duration != nil {
+            times.append(time + Self.clockTick)
         }
-        times += [placement?.leaveAt, scrub?.leaveAt].compactMap { $0 }
-        times += toasts.compactMap(\.leaveAt)
         return times.min()
     }
 
@@ -520,39 +578,60 @@ struct HUDTimeline {
             guard let due, due <= moment, due < best?.0 ?? .infinity else { return }
             best = (due, act)
         }
-        for (side, element) in levels {
-            consider(element.leaveAt) { $0.leaveLevel(side) }
+        consider(island?.leaveAt) { $0.leave() }
+        for (content, element) in levels {
             consider(element.relaxAt) { timeline in
-                guard var element = timeline.levels[side] else { return }
+                guard var element = timeline.levels[content] else { return }
                 element.relaxAt = nil
-                element.stretch.aim(
-                    0, Motion.release, at: timeline.time, calm: timeline.calm, label: "\(element.name) release")
-                timeline.levels[side] = element
+                element.stretch.aim(0, Motion.glide, at: timeline.time, calm: timeline.calm, label: "pull release")
+                timeline.levels[content] = element
             }
         }
-        consider(card?.leaveAt) { $0.leaveCard() }
-        consider(placement?.leaveAt) { $0.leavePlacement() }
-        consider(scrub?.leaveAt) { $0.leaveScrub() }
-        for (index, toast) in toasts.enumerated() { consider(toast.leaveAt) { $0.leaveToast(index) } }
         return best
     }
 
-    /// Drops what has left and settled out of sight.
+    /// Drops what has gone: the whole island once it has faded out, and any content that has faded off it.
     private mutating func tidy() {
-        for (side, element) in levels where element.leaving && !element.presence.isMoving(at: time) {
-            levels[side] = nil
+        guard let island else { return }
+        if island.leaving, !island.presence.isMoving(at: time) {
+            self.island = nil
+            levels = [:]
+            card = nil
+            placement = nil
+            scrub = nil
+            toasts = [nil, nil]
+            return
+        }
+        func gone(_ content: IslandContent, _ shown: MotionTrack) -> Bool {
+            content != island.current && !shown.isMoving(at: time)
+        }
+        for (content, element) in levels where gone(content, element.shown) { levels[content] = nil }
+        for content in Array(levels.keys) where !(levels[content]?.deviceSwap.isMoving(at: time) ?? true) {
+            levels[content]?.previousDevice = nil
         }
         if let element = card {
-            if element.leaving, !element.rise.isMoving(at: time) {
+            if gone(.card, element.shown) {
                 card = nil
             } else {
-                card?.chips.removeAll { $0.leaving && !$0.landed.isMoving(at: time) }
-                if !(card?.songSwap.isMoving(at: time) ?? true) { card?.previousSong = nil }
+                if !element.songSwap.isMoving(at: time) {
+                    card?.previousSong = nil
+                    card?.previousTimes = nil
+                }
+                if !element.playSwap.isMoving(at: time) { card?.wasPlaying = nil }
+                if let skip = element.skip, skip.leaving, !skip.presence.isMoving(at: time) { card?.skip = nil }
             }
         }
-        if let element = placement, element.leaving, !element.drop.isMoving(at: time) { placement = nil }
-        if let element = scrub, element.leaving, !element.drop.isMoving(at: time) { scrub = nil }
-        toasts.removeAll { $0.leaving && !$0.presence.isMoving(at: time) }
+        if let element = placement {
+            if gone(.placement, element.shown) {
+                placement = nil
+            } else if !element.labelSwap.isMoving(at: time) {
+                placement?.previousLabel = nil
+            }
+        }
+        if let element = scrub, gone(.scrub, element.shown) { scrub = nil }
+        for slot in 0..<2 {
+            if let element = toasts[slot], gone(.toast(slot), element.shown) { toasts[slot] = nil }
+        }
     }
 
     // MARK: Frames
@@ -560,20 +639,51 @@ struct HUDTimeline {
     /// Where everything stands at `moment` (at or after `time`): what the views draw.
     func frame(at moment: Double) -> HUDFrame {
         var frame = HUDFrame(calm: calm)
-        for (side, element) in levels {
-            let level = levelFrame(element, side: side, at: moment)
-            if side == .left { frame.left = level } else { frame.right = level }
+        guard let island else { return frame }
+        let current = island.current
+        var stretch: CGFloat = 0
+        if current == .volume || current == .brightness, let level = levels[current] {
+            stretch = CGFloat(max(level.stretch.value(at: moment), 0)) * HUDMetrics.stretchReach
+        }
+        frame.island = IslandFrame(
+            size: CGSize(width: island.width.value(at: moment) + stretch, height: island.height.value(at: moment)),
+            radius: max(island.radius.value(at: moment), 0), opacity: Ramp.unit(island.presence.value(at: moment)),
+            lift: calm ? 0 : island.lift.value(at: moment), scale: calm ? 1 : island.scale.value(at: moment),
+            shift: stretch / 2)
+        if let element = levels[.volume] { frame.volume = levelFrame(element, content: .volume, at: moment) }
+        if let element = levels[.brightness] {
+            frame.brightness = levelFrame(element, content: .brightness, at: moment)
         }
         if let card { frame.card = cardFrame(card, at: moment) }
-        if let placement { frame.placement = placementFrame(placement, at: moment) }
+        if let placement {
+            frame.placement = placementFrame(placement, at: moment)
+            frame.outline = outlineFrame(placement, island: island, at: moment)
+        }
         if let scrub { frame.scrub = scrubFrame(scrub, at: moment) }
-        frame.toasts = toasts.map {
-            ToastFrame(id: $0.id, toast: $0.toast, caution: $0.caution, presence: $0.presence.value(at: moment))
+        for slot in 0..<2 {
+            guard let toast = toasts[slot] else { continue }
+            frame.toasts[slot] = ToastFrame(
+                id: toast.id, toast: toast.toast, caution: toast.caution, size: toast.size,
+                presence: presence(toast.shown, content: .toast(slot), at: moment))
         }
         return frame
     }
 
-    private func levelFrame(_ element: LevelElement, side: HUDSide, at moment: Double) -> LevelFrame {
+    /// How a content shows while it comes onto the island or fades off it: what arrives comes into focus and grows
+    /// the last few percent; what leaves blurs as it fades, a little faster. Under Reduce Motion it only fades.
+    private func presence(_ shown: MotionTrack, content: IslandContent, at moment: Double) -> ContentPresence {
+        let value = Ramp.unit(shown.value(at: moment))
+        if calm { return ContentPresence(opacity: value, blur: 0, scale: 1) }
+        if content == island?.current {
+            return ContentPresence(
+                opacity: Ramp.between(value, 0.2, 1), blur: HUDMetrics.arrivingBlur * CGFloat(1 - value),
+                scale: CGFloat(Ramp.mix(HUDMetrics.arrivingScale, 1, value)))
+        }
+        return ContentPresence(
+            opacity: Ramp.between(value, 0.3, 1), blur: HUDMetrics.leavingBlur * CGFloat(1 - value), scale: 1)
+    }
+
+    private func levelFrame(_ element: LevelElement, content: IslandContent, at moment: Double) -> LevelFrame {
         let hud = element.hud
         let rescale = Ramp.unit(element.rescale.value(at: moment))
         let share = HUDMetrics.capShare
@@ -590,8 +700,8 @@ struct HUDTimeline {
         }
         let swap = element.deviceSwap.value(at: moment)
         return LevelFrame(
-            side: side, hud: hud, presence: element.presence.value(at: moment), fill: fill,
-            stretch: max(element.stretch.value(at: moment), -0.2), boost: element.boost.value(at: moment),
+            hud: hud, presence: presence(element.shown, content: content, at: moment), fill: fill,
+            stretch: max(element.stretch.value(at: moment), 0), boost: Ramp.unit(element.boost.value(at: moment)),
             cap: cap, capOpacity: capOpacity, device: element.device,
             previousDevice: swap < 1 ? element.previousDevice : nil, deviceSwap: Ramp.unit(swap))
     }
@@ -601,85 +711,110 @@ struct HUDTimeline {
         let playSwap = element.playSwap.value(at: moment)
         let coverSwap = Ramp.unit(element.coverSwap.value(at: moment))
         let natural = naturalProgress(of: element, at: moment)
-        let shown = displayedProgress(of: element, at: moment)
+        let times = times(of: element, at: moment)
         var ghost: Double?
-        if element.target != nil, let natural, let shown, abs(natural - shown) > 0.006 { ghost = natural }
-        let duration = element.item.duration
-        // The clock reads where the line is; the ghost shows where it is going.
-        let position = shown.flatMap { share in duration.map { share * $0 } }
+        if element.target != nil, let natural, let shown = times?.progress, abs(natural - shown) > 0.006 {
+            ghost = natural
+        }
         return CardFrame(
-            rise: element.rise.value(at: moment), song: element.song,
+            presence: presence(element.shown, content: .card, at: moment), song: element.song,
             previousSong: swap < 1 ? element.previousSong : nil, change: element.change, songSwap: Ramp.unit(swap),
-            playing: element.playing, wasPlaying: playSwap < 1 ? element.wasPlaying : nil, playSwap: playSwap,
-            previousCover: coverSwap < 1 ? .some(element.previousCover) : nil, coverSwap: coverSwap,
-            progress: shown, ghost: ghost, elapsed: position, duration: duration,
-            chips: element.chips.map {
-                ChipFrame(
-                    forward: $0.forward, total: $0.total, step: $0.step, landed: $0.landed.value(at: moment))
+            playing: element.playing, wasPlaying: playSwap < 1 ? element.wasPlaying : nil,
+            playSwap: Ramp.unit(playSwap), previousCover: coverSwap < 1 ? .some(element.previousCover) : nil,
+            coverSwap: coverSwap, times: times, previousTimes: swap < 1 ? element.previousTimes : nil, ghost: ghost,
+            skip: element.skip.map {
+                SkipFrame(
+                    forward: $0.forward, total: $0.total, step: $0.step,
+                    presence: Ramp.unit($0.presence.value(at: moment)), bump: max($0.bump.value(at: moment), 0))
             })
     }
 
     private func placementFrame(_ element: PlacementElement, at moment: Double) -> PlacementFrame {
         let hud = element.hud
         let count = hud.layouts.count
-        let preview = min(max(element.preview.value(at: moment), 0), Double(max(count - 1, 0)))
-        var rect: CGRect?
-        if hud.failure == nil, hud.targets.count == count, count > 0 {
-            let lower = Int(preview.rounded(.down))
-            let upper = min(lower + 1, count - 1)
-            rect = Ramp.mix(hud.targets[lower], hud.targets[upper], preview - Double(lower))
-        }
         let swap = element.labelSwap.value(at: moment)
         return PlacementFrame(
-            drop: element.drop.value(at: moment), layouts: hud.layouts, selected: min(max(hud.selected, 0), count - 1),
+            presence: presence(element.shown, content: .placement, at: moment), layouts: hud.layouts,
+            pictures: element.pictures, screenAspect: element.aspect, width: element.width,
+            selected: min(max(hud.selected, 0), count - 1),
             highlight: element.highlight.value(at: moment), label: element.label,
             previousLabel: swap < 1 ? element.previousLabel : nil, labelSwap: Ramp.unit(swap),
-            failed: hud.failure != nil, preview: rect, previewFade: Ramp.unit(element.previewFade.value(at: moment)),
-            screen: hud.screen ?? hud.targets.first)
+            failed: hud.failure != nil)
+    }
+
+    /// Where the window will land, gliding between targets as the finger leans; nil when nothing can be placed.
+    private func outlineFrame(_ element: PlacementElement, island: IslandElement, at moment: Double) -> OutlineFrame? {
+        let hud = element.hud
+        let count = hud.layouts.count
+        guard hud.failure == nil, hud.targets.count == count, count > 0 else { return nil }
+        let at = min(max(element.outline.value(at: moment), 0), Double(count - 1))
+        let lower = Int(at.rounded(.down))
+        let upper = min(lower + 1, count - 1)
+        let rect = Ramp.mix(hud.targets[lower], hud.targets[upper], at - Double(lower))
+        let opacity = Ramp.unit(element.outlineFade.value(at: moment)) * Ramp.unit(island.presence.value(at: moment))
+        return OutlineFrame(rect: rect, opacity: opacity)
     }
 
     private func scrubFrame(_ element: ScrubElement, at moment: Double) -> ScrubFrame {
         let hud = element.hud
         let selected = min(max(hud.selected, 0), hud.items.count - 1)
         return ScrubFrame(
-            drop: element.drop.value(at: moment), items: hud.items, selected: selected,
-            highlight: element.highlight.value(at: moment), pick: element.pick.value(at: moment),
+            presence: presence(element.shown, content: .scrub, at: moment), items: hud.items,
+            width: element.width, selected: selected,
+            highlight: element.highlight.value(at: moment), pick: max(element.pick.value(at: moment), 0),
             label: hud.items[selected].title)
     }
 }
 
 // MARK: - Elements
 
+private struct IslandElement {
+    var current: IslandContent
+    /// 0 gone, 1 up: its opacity.
+    var presence = MotionTrack(0)
+    /// Points below its place: it rises into place and sinks a little as it goes.
+    var lift = MotionTrack(0)
+    var scale = MotionTrack(1)
+    var width: MotionTrack
+    var height: MotionTrack
+    var radius: MotionTrack
+    var leaving = false
+    var leaveAt: Double?
+
+    init(current: IslandContent, shape: (size: CGSize, radius: CGFloat)) {
+        self.current = current
+        width = MotionTrack(shape.size.width)
+        height = MotionTrack(shape.size.height)
+        radius = MotionTrack(shape.radius)
+    }
+}
+
 private struct LevelElement {
     var hud: LevelHUD
-    let name: String
-    var presence: MotionTrack
+    var shown = MotionTrack(0)
     var stretch = MotionTrack(0)
-    /// 0 normal, 1 boosted: the gold and the badge.
+    /// 0 normal, 1 boosted: the gold.
     var boost = MotionTrack(0)
-    /// 0: the track is the normal range; 1: the normal range up to the cap line and the boost above it.
+    /// 0: the bar is the normal range; 1: the normal range up to the cap mark and the boost beyond it.
     var rescale = MotionTrack(0)
     var device: DeviceLabel?
     var previousDevice: DeviceLabel?
     var deviceSwap = MotionTrack(1)
-    var leaving = false
-    var leaveAt: Double?
     var relaxAt: Double?
 
-    init(hud: LevelHUD, label: String) {
-        self.hud = hud
-        name = label
-        presence = MotionTrack(0, label: "\(label) in")
-    }
+    init(hud: LevelHUD) { self.hud = hud }
 }
 
 private struct CardElement {
     var media: MediaHUD
     var item: NowPlaying
     var song: SongFace
+    var shown = MotionTrack(0)
     /// The artwork the song's cover comes from (`HUDPicture.key(for:)`).
     var coverKey: String?
     var previousSong: SongFace?
+    /// The line and clock of the song before, as they were when it changed.
+    var previousTimes: SongTimes?
     var change = SongChange.rise
     var songSwap = MotionTrack(1)
     var playing: Bool
@@ -687,14 +822,18 @@ private struct CardElement {
     var playSwap = MotionTrack(1)
     var previousCover: HUDPicture?
     var coverSwap = MotionTrack(1)
-    var rise = MotionTrack(0)
-    /// Added to where the song is, and springing to 0: the line glides over every jump instead of leaping.
+    /// Added to where the song is, and gliding to 0: the line glides over every jump instead of leaping.
     var correction = MotionTrack(0)
     /// A skip on its way: where playback will be, and when that was said.
     var target: (position: Double, at: Double)?
-    var chips: [ChipElement] = []
-    var leaving = false
-    var leaveAt: Double?
+    var skip: SkipElement?
+
+    init(media: MediaHUD, item: NowPlaying, song: SongFace, playing: Bool) {
+        self.media = media
+        self.item = item
+        self.song = song
+        self.playing = playing
+    }
 
     /// A cover for the song shown: it replaces what is there (the placeholder, or a cover of the same song that
     /// changed) with a quick crossfade.
@@ -705,48 +844,68 @@ private struct CardElement {
         coverSwap.set(0, at: time)
         coverSwap.aim(1, Motion.hover, at: time, calm: calm, label: "cover in")
     }
+
+    /// The skip count gives the remaining time its place back.
+    mutating func leaveSkip(at time: Double, calm: Bool) {
+        guard var skip, !skip.leaving else { return }
+        skip.leaving = true
+        skip.presence.aim(0, Motion.glide, at: time, calm: calm, label: "skip out")
+        self.skip = skip
+    }
 }
 
-private struct ChipElement {
+private struct SkipElement {
     var forward: Bool
     var total: Double
     /// One tap's seconds: the first total of the run.
     var step: Double
-    var landed = MotionTrack(0)
+    var presence = MotionTrack(0)
+    /// The pulse of each tap: 0 at rest, up to `HUDMetrics.bump`.
+    var bump = MotionTrack(0)
     var leaving = false
 }
 
 private struct PlacementElement {
     var hud: PlacementHUD
-    var drop = MotionTrack(0)
+    var shown = MotionTrack(0)
     var highlight: MotionTrack
-    var preview: MotionTrack
-    var previewFade = MotionTrack(1)
+    /// The outline's place among the targets, in slots.
+    var outline: MotionTrack
+    var outlineFade = MotionTrack(0)
     var label: String
     var previousLabel: String?
     var labelSwap = MotionTrack(1)
-    var leaving = false
-    var leaveAt: Double?
+    // Measured when the layouts or targets change, not at every frame.
+    var width: CGFloat = HUDMetrics.stripMinWidth
+    var pictures: [CGRect] = []
+    var aspect: CGFloat = 1.6
 
     init(hud: PlacementHUD, index: Double, label: String) {
         self.hud = hud
         highlight = MotionTrack(index)
-        preview = MotionTrack(index)
+        outline = MotionTrack(index)
         self.label = label
+        measure(hud)
+    }
+
+    mutating func measure(_ hud: PlacementHUD) {
+        width = PlacementFrame.width(of: hud)
+        pictures = PlacementFrame.pictures(of: hud)
+        aspect = PlacementFrame.aspect(of: hud)
     }
 }
 
 private struct ScrubElement {
     var hud: ScrubHUD
-    var drop = MotionTrack(0)
+    var shown = MotionTrack(0)
     var highlight: MotionTrack
     var pick = MotionTrack(0)
-    var leaving = false
-    var leaveAt: Double?
+    var width: CGFloat
 
     init(hud: ScrubHUD, index: Double) {
         self.hud = hud
         highlight = MotionTrack(index)
+        width = ScrubFrame.width(of: hud.items)
     }
 }
 
@@ -754,31 +913,56 @@ private struct ToastElement {
     let id: Int
     var toast: ActionToast
     var caution: Bool
-    var presence = MotionTrack(0)
-    var leaving = false
-    var leaveAt: Double?
+    var shown = MotionTrack(0)
+    let size: CGSize
+
+    init(id: Int, toast: ActionToast, caution: Bool) {
+        self.id = id
+        self.toast = toast
+        self.caution = caution
+        size = ToastFrame.size(of: toast)
+    }
 }
 
 // MARK: - Frames
 
-/// An output's name and kind, as the volume's tag shows it.
+/// The island at one moment.
+struct IslandFrame: Equatable {
+    var size: CGSize
+    var radius: CGFloat
+    var opacity: Double
+    /// Points below its place: rising in, sinking out.
+    var lift: CGFloat
+    var scale: CGFloat
+    /// Points right of the screen's centre: a pull widens the island to the right only.
+    var shift: CGFloat
+}
+
+/// How one content shows on the island while it comes or goes.
+struct ContentPresence: Equatable {
+    var opacity: Double
+    var blur: CGFloat
+    var scale: CGFloat
+
+    static let shown = ContentPresence(opacity: 1, blur: 0, scale: 1)
+}
+
+/// An output's name and kind, as the volume's caption shows it.
 struct DeviceLabel: Equatable, Sendable {
     var name: String
     var kind: OutputKind?
 }
 
 struct LevelFrame: Equatable {
-    var side: HUDSide
     var hud: LevelHUD
-    /// 0 off screen at its edge, 1 in place; past 1 on the way in, as the spring overshoots.
-    var presence: Double
-    /// The fill's tip on the track: 0 at the bottom, 1 at the top.
+    var presence: ContentPresence
+    /// The fill's tip on the bar: 0 at the left, 1 at the right.
     var fill: Double
-    /// How far the capsule is pulled past its wall, 0…1 (a little below 0 as a release rings).
+    /// How far the level is pulled past its wall, 0…1.
     var stretch: Double
-    /// The boost coming on: 0 off, 1 on (past 1 as the badge pops).
+    /// The boost coming on: 0 off, 1 on.
     var boost: Double
-    /// A line across the track (the system's cap with the boost on, a headphone limit), as a share of the track.
+    /// A mark across the bar (the system's cap with the boost on, a headphone limit), as a share of the bar.
     var cap: Double?
     var capOpacity: Double
     var device: DeviceLabel?
@@ -805,22 +989,23 @@ struct SongFace: Equatable {
 }
 
 enum SongChange: Equatable {
-    /// Next or previous: the old song leaves the way the finger went (+1 right, -1 left), the new one comes from
-    /// the other side.
+    /// Next or previous: the content slides the way the finger went (+1 right, -1 left).
     case sideways(Double)
     /// The song changed by itself.
     case rise
 }
 
-struct ChipFrame: Equatable {
+struct SkipFrame: Equatable {
     var forward: Bool
     var total: Double
     var step: Double
-    var landed: Double
+    var presence: Double
+    /// The pulse of the latest tap, as a share of the size.
+    var bump: Double
 }
 
 struct CardFrame: Equatable {
-    var rise: Double
+    var presence: ContentPresence
     var song: SongFace
     var previousSong: SongFace?
     var change: SongChange
@@ -832,18 +1017,31 @@ struct CardFrame: Equatable {
     /// The cover a late one replaces (`.some(nil)`: the placeholder), while it does.
     var previousCover: HUDPicture??
     var coverSwap: Double
-    /// The line's tip, as a share of the song; nil without a length (a live stream).
-    var progress: Double?
+    /// The line and the clock; nil without a length (a live stream).
+    var times: SongTimes?
+    /// The song before's, while it slides away.
+    var previousTimes: SongTimes?
     /// Where a skip on its way will land, while the line is still gliding there.
     var ghost: Double?
-    var elapsed: Double?
-    var duration: Double?
-    var chips: [ChipFrame]
+    var skip: SkipFrame?
+}
+
+/// A song's progress line and clock at one moment.
+struct SongTimes: Equatable {
+    /// The line's tip, as a share of the song.
+    var progress: Double
+    var elapsed: Double
+    var duration: Double
 }
 
 struct PlacementFrame: Equatable {
-    var drop: Double
+    var presence: ContentPresence
     var layouts: [PlacementHUD.Layout]
+    /// Each slot's window within its screen, in unit coordinates (y down).
+    var pictures: [CGRect]
+    /// The screen's width over its height, for the miniatures.
+    var screenAspect: CGFloat
+    var width: CGFloat
     var selected: Int
     /// The highlight's place among the slots, in slots.
     var highlight: Double
@@ -851,46 +1049,61 @@ struct PlacementFrame: Equatable {
     var previousLabel: String?
     var labelSwap: Double
     var failed: Bool
-    /// Where the window would land, in AppKit's global coordinates; nil when nothing can be placed.
-    var preview: CGRect?
-    var previewFade: Double
-    /// The screen it lands on (its visible frame).
-    var screen: CGRect?
+}
+
+/// Where the window will land, in AppKit's global coordinates.
+struct OutlineFrame: Equatable {
+    var rect: CGRect
+    var opacity: Double
 }
 
 struct ScrubFrame: Equatable {
-    var drop: Double
+    var presence: ContentPresence
     var items: [ScrubHUD.Item]
+    var width: CGFloat
     var selected: Int
     var highlight: Double
-    /// The pick popping as the finger lifts.
+    /// The pick's pulse as the finger lifts, as a share of the size.
     var pick: Double
     var label: String
 }
 
-struct ToastFrame: Equatable, Identifiable {
+struct ToastFrame: Equatable {
     var id: Int
     var toast: ActionToast
     var caution: Bool
-    var presence: Double
+    var size: CGSize
+    var presence: ContentPresence
 }
 
 /// Everything the HUD draws at one moment.
 struct HUDFrame: Equatable {
-    var left: LevelFrame?
-    var right: LevelFrame?
+    var island: IslandFrame?
+    var volume: LevelFrame?
+    var brightness: LevelFrame?
     var card: CardFrame?
     var placement: PlacementFrame?
     var scrub: ScrubFrame?
-    var toasts: [ToastFrame] = []
+    var toasts: [ToastFrame?] = [nil, nil]
+    var outline: OutlineFrame?
     /// Reduce Motion: the views fade but do not travel.
     var calm: Bool
 
     init(calm: Bool) { self.calm = calm }
 
-    var isEmpty: Bool {
-        left == nil && right == nil && card == nil && placement == nil && scrub == nil && toasts.isEmpty
+    var isEmpty: Bool { island == nil }
+
+    /// This frame with every content `other` has and this one lacks: for building every view once at launch.
+    func merging(_ other: HUDFrame) -> HUDFrame {
+        var frame = self
+        frame.island = island ?? other.island
+        frame.volume = volume ?? other.volume
+        frame.brightness = brightness ?? other.brightness
+        frame.card = card ?? other.card
+        frame.placement = placement ?? other.placement
+        frame.scrub = scrub ?? other.scrub
+        frame.toasts = zip(toasts, other.toasts).map { $0 ?? $1 }
+        frame.outline = outline ?? other.outline
+        return frame
     }
 }
-
-

@@ -1,97 +1,112 @@
 import AppKit
 import EdgewiseCore
 
-/// Every size and place of the HUD, in points, from the approved mockup (`hud2.html`, drawn on a 1512 × 982 screen).
+/// Every size of the HUD island, in points. The island is one dark glass surface at the bottom centre of the screen,
+/// just above the Dock; each kind of feedback is a content of it, and the island takes that content's size.
 enum HUDMetrics {
-    // MARK: Level capsule (right edge volume, left edge brightness)
+    // MARK: Island
 
-    static let capsule = CGSize(width: 58, height: 250)
-    /// From the screen's side (beside a side Dock, from the Dock).
-    static let edgeInset: CGFloat = 12
-    /// The level's glyph: a 24 pt box whose top is 15 pt below the capsule's.
-    static let glyphTop: CGFloat = 15
-    static let glyph: CGFloat = 24
-    /// The track inside the capsule.
-    static let trackSide: CGFloat = 13
-    static let trackTop: CGFloat = 52
-    static let trackBottom: CGFloat = 13
-    static let trackRadius: CGFloat = 16
-    static var trackHeight: CGFloat { capsule.height - trackTop - trackBottom }
-    /// How far a capsule stands off screen before it slides in; its tag travels this much further.
-    static let edgeTravel: CGFloat = 90
-    static let tagTravelShare: CGFloat = 1.4
-    /// The tag: beside the capsule, its centre on the fill's tip.
-    static let tagGap: CGFloat = 14
-    static let tagHeight: CGFloat = 40
-    static let tagPadding: CGFloat = 16
-    static let tagSpacing: CGFloat = 9
-    /// A full pull past a wall: the capsule reaches this much further and thins by this much.
-    static let stretchReach: CGFloat = 26
-    static let stretchThinning: CGFloat = 5
-    /// With the XDR boost on, the system's cap sits at this share of the track and the boost fills the rest.
+    /// From the top of the Dock (or a replacement dock along the bottom) to the island's bottom edge.
+    static let aboveDock: CGFloat = 14
+    /// The least distance from the screen's bottom edge, for a hidden Dock.
+    static let bottomMargin: CGFloat = 44
+    /// Entering, the island rises this far into place from 96 % of its size; leaving, it sinks this far.
+    static let enterRise: CGFloat = 10
+    static let enterScale = 0.96
+    static let exitSink: CGFloat = 6
+    static let exitScale = 0.985
+    /// Content changing places: what leaves blurs by this much; what arrives comes into focus from this much.
+    static let leavingBlur: CGFloat = 6
+    static let arrivingBlur: CGFloat = 3
+    /// Content changing places grows to full size from this.
+    static let arrivingScale = 0.97
+
+    // MARK: Level (volume, brightness)
+
+    static let level = CGSize(width: 300, height: 58)
+    static let levelInset: CGFloat = 14
+    static let levelTrailing: CGFloat = 18
+    /// The glyph's box on the left, centred on the island's height.
+    static let glyph: CGFloat = 28
+    static let glyphGap: CGFloat = 12
+    /// The caption and value row, and the bar under it: their centres from the island's top.
+    static let rowCentre: CGFloat = 21
+    static let barCentre: CGFloat = 40
+    static let barHeight: CGFloat = 6
+    /// A thin mark across the bar: the system's cap with the boost on, a headphone limit.
+    static let tick = CGSize(width: 2, height: 12)
+    /// With the XDR boost on, the system's cap sits at this share of the bar and the boost fills the rest.
     static let capShare = 0.72
+    /// A full pull past a wall widens the island this much to the right; subtle on purpose.
+    static let stretchReach: CGFloat = 8
 
     // MARK: Song card
 
-    static let card = CGSize(width: 470, height: 112)
-    static let cardRadius: CGFloat = 30
-    /// From the Dock's top edge (or any bar along the bottom) to the card's bottom.
-    static let aboveDock: CGFloat = 15
-    static let cardLeading: CGFloat = 16
-    static let cardTrailing: CGFloat = 22
-    static let cardSpacing: CGFloat = 16
-    static let cover: CGFloat = 80
-    static let coverRadius: CGFloat = 17
-    static let badge: CGFloat = 24
-    /// The card rises this far as it grows from `riseScale` of its size.
-    static let riseTravel: CGFloat = 150
-    static let riseScale = 0.9
-    /// A next or previous song slides this far, a song that changed by itself rises this far.
-    static let songTravel: CGFloat = 28
-    static let songRise: CGFloat = 10
-    static let progressHeight: CGFloat = 5
-    static let ghost = CGSize(width: 3, height: 11)
-    static let playState: CGFloat = 34
-    /// The skip chip, beside the card on the side of the tap.
-    static let chipHeight: CGFloat = 46
-    static let chipGap: CGFloat = 16
+    static let card = CGSize(width: 376, height: 96)
+    static let cardRadius: CGFloat = 26
+    static let cardInset: CGFloat = 12
+    static let cover: CGFloat = 72
+    /// Concentric with the card's corner.
+    static var coverRadius: CGFloat { cardRadius - cardInset }
+    static let badge: CGFloat = 22
+    static let badgeOverhang: CGFloat = 4
+    static let textGap: CGFloat = 14
+    static let cardTrailing: CGFloat = 16
+    static var textWidth: CGFloat { card.width - cardInset - cover - textGap - cardTrailing }
+    /// The play state at the end of the title's row.
+    static let playState: CGFloat = 20
+    /// Rows: the title's and the artist's centres, and the progress line's, from the card's top.
+    static let titleCentre: CGFloat = 27
+    static let artistCentre: CGFloat = 46
+    static let progressCentre: CGFloat = 73
+    static let progressHeight: CGFloat = 3
+    static let ghost = CGSize(width: 2, height: 9)
+    static let timeGap: CGFloat = 8
+    /// The skip count, in place of the remaining time while taps come.
+    static let skipHeight: CGFloat = 20
+    /// A next or previous song slides this far the way the finger went; one that changed by itself rises this far.
+    static let songSlide: CGFloat = 8
+    static let songRise: CGFloat = 4
+    /// The count's pulse at each tap: up to this share larger, and back.
+    static let bump = 0.06
 
-    // MARK: Top strip (window placement, switcher)
+    // MARK: Strip (window placement, switcher)
 
-    static let strip = CGSize(width: 316, height: 84)
-    static let stripRadius: CGFloat = 28
-    static let stripPadding: CGFloat = 18
-    /// Below the menu bar or the notch.
-    static let belowBar: CGFloat = 7
-    static let slot = CGSize(width: 82, height: 60)
-    static let slotRadius: CGFloat = 16
-    static let mini = CGSize(width: 46, height: 30)
-    static let miniRadius: CGFloat = 6
-    static let label: CGFloat = 32
-    static let labelGap: CGFloat = 10
-    static let labelPadding: CGFloat = 14
-    /// The strip drops from this far up, growing from these shares of its width and height.
-    static let dropTravel: CGFloat = 70
-    static let dropWidth = 0.55
-    static let dropHeight = 0.3
-    static let previewRadius: CGFloat = 18
-    /// The highlight and the preview lean this share of a step toward where the finger heads.
-    static let highlightLean = 0.35
-    static let previewLean = 0.2
-    /// The switcher: one tile per item, at most this many in view.
-    static let tile = CGSize(width: 60, height: 60)
-    static let tileIcon: CGFloat = 40
-    static let tileSpacing: CGFloat = 4
+    static let stripHeight: CGFloat = 82
+    static let stripRadius: CGFloat = 24
+    static let stripPadding: CGFloat = 16
+    static let stripMinWidth: CGFloat = 200
+    /// The slots' row and the label: their centres from the island's top.
+    static let slotCentre: CGFloat = 31
+    static let labelCentre: CGFloat = 64
+    /// Window placement: one slot per layout, with a screen in miniature.
+    static let slot = CGSize(width: 42, height: 34)
+    static let slotPitch: CGFloat = 46
+    static let slotRadius: CGFloat = 10
+    static let miniWidth: CGFloat = 34
+    static let miniRadius: CGFloat = 3.5
+    /// The switcher: one tile per item, at most `tilesInView` in view.
+    static let tile = CGSize(width: 44, height: 44)
+    static let tilePitch: CGFloat = 48
+    static let tileIcon: CGFloat = 34
     static let tilesInView = 9
+    /// The highlight leans this share of a step toward where the finger heads; the outline a little less.
+    static let highlightLean = 0.35
+    static let outlineLean = 0.2
+    /// Where the window will land, drawn on the screen itself.
+    static let outlineInset: CGFloat = 6
+    static let outlineRadius: CGFloat = 14
 
     // MARK: Toast
 
-    static let toastHeight: CGFloat = 46
-    static let toastDetailHeight: CGFloat = 58
-    static let toastCornerInset: CGFloat = 18
-    static let toastBelowBar: CGFloat = 13
+    static let toastHeight: CGFloat = 44
+    static let toastDetailHeight: CGFloat = 56
+    static let toastLeading: CGFloat = 16
+    static let toastTrailing: CGFloat = 20
+    static let toastGlyph: CGFloat = 20
+    static let toastGap: CGFloat = 9
+    static let toastMinWidth: CGFloat = 120
     static let toastMaxWidth: CGFloat = 420
-    static let toastGap: CGFloat = 12
 }
 
 /// One screen as the HUD lays itself out on it, in the panel's own coordinates (top left origin, y down).
@@ -100,76 +115,44 @@ struct HUDScreen: Equatable {
     var frame: CGRect
     /// The part free of the menu bar and the Dock, same coordinates.
     var visible: CGRect
-    /// Where the menu bar or the notch ends, from the top.
-    var top: CGFloat
-    /// Where the Dock or another bar along the bottom begins, from the top.
-    var bottom: CGFloat
+    /// How far the Dock, or a bar of another app along the bottom, reaches up from the screen's bottom edge.
+    var dock: CGFloat
 
     var size: CGSize { frame.size }
 
-    /// Left and right of the free area, from the screen's left: a Dock on a side moves the capsules in.
-    var leftEdge: CGFloat { visible.minX - frame.minX }
-    var rightEdge: CGFloat { visible.maxX - frame.minX }
+    /// The island's bottom edge, from the top: a small gap above the Dock, or a margin above a hidden one.
+    var islandBottom: CGFloat {
+        size.height - max(dock + HUDMetrics.aboveDock, HUDMetrics.bottomMargin)
+    }
+
+    /// The island's horizontal centre: the screen's.
+    var islandCentre: CGFloat { (size.width / 2).rounded() }
 
     /// A rectangle in global AppKit coordinates, in the panel's.
     func local(_ global: CGRect) -> CGRect {
         CGRect(x: global.minX - frame.minX, y: frame.maxY - global.maxY, width: global.width, height: global.height)
     }
 
-    /// The layout of a screen 1512 × 982 points like the mockup's, with a 37 pt menu bar and a 77 pt Dock; used by
-    /// snapshots and as a fallback.
+    /// The layout of a screen 1512 × 982 points with a 37 pt menu bar and a 77 pt Dock; used by snapshots and as a
+    /// fallback.
     static let sample = HUDScreen(
         frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 77, width: 1512, height: 868),
-        top: 37, bottom: 905)
+        dock: 77)
 
     /// `screen` as it is now. `bottomBar` is how far a replacement dock reaches up from the bottom, when one is seen.
     @MainActor static func of(_ screen: NSScreen, bottomBar: CGFloat = 0) -> HUDScreen {
         let frame = screen.frame
         let visible = screen.visibleFrame
-        // With the menu bar hidden (a full-screen app) the strip still hangs below the notch.
-        let top = max(frame.maxY - visible.maxY, screen.safeAreaInsets.top)
-        let dock = max(visible.minY - frame.minY, bottomBar)
-        return HUDScreen(frame: frame, visible: visible, top: top, bottom: frame.height - dock)
+        return HUDScreen(frame: frame, visible: visible, dock: max(visible.minY - frame.minY, bottomBar))
     }
-}
-
-/// Where each part of the HUD stands on a screen when it is at rest, in panel coordinates.
-extension HUDScreen {
-    /// The level capsule's rectangle on `side`.
-    func capsule(on side: HUDSide) -> CGRect {
-        let size = HUDMetrics.capsule
-        let x = side == .right ? rightEdge - HUDMetrics.edgeInset - size.width : leftEdge + HUDMetrics.edgeInset
-        return CGRect(x: x, y: (frame.height / 2 - size.height / 2).rounded(), width: size.width, height: size.height)
-    }
-
-    var card: CGRect {
-        let size = HUDMetrics.card
-        return CGRect(
-            x: (frame.width / 2 - size.width / 2).rounded(), y: bottom - HUDMetrics.aboveDock - size.height,
-            width: size.width, height: size.height)
-    }
-
-    /// The top strip, `width` wide.
-    func strip(width: CGFloat) -> CGRect {
-        CGRect(
-            x: (frame.width / 2 - width / 2).rounded(), y: top + HUDMetrics.belowBar, width: width,
-            height: HUDMetrics.strip.height)
-    }
-}
-
-enum HUDSide: Sendable, Equatable {
-    case left, right
-
-    /// Away from the middle of the screen: +1 right, -1 left.
-    var outward: CGFloat { self == .right ? 1 : -1 }
 }
 
 // MARK: - Replacement docks
 
 /// The Dock counts in `visibleFrame`; an app that replaces it (a window of another app above the normal level, along
 /// the bottom edge or floating just above it, at least a third of the screen wide and under 40 % of its height) does
-/// not. The card must still
-/// rise above it, so the HUD looks for one when it comes up. Window bounds need no permission.
+/// not. The island must still stand above it, so the HUD looks for one when it comes up. Window bounds need no
+/// permission.
 @MainActor enum BottomBar {
     private static var seen: [CGDirectDisplayID: (height: CGFloat, at: Double)] = [:]
 
@@ -178,7 +161,7 @@ enum HUDSide: Sendable, Equatable {
     /// Reading the window list takes several milliseconds, more than a 120 Hz frame, so it is read on the main thread
     /// only the first time for a screen. After that the last height answers at once and, when it is over two seconds
     /// old, a fresh one is read off the main thread; `changed` runs if it differs. `prime()` reads every screen at
-    /// launch, so even the first card does not wait.
+    /// launch, so even the first island does not wait.
     static func height(on screen: NSScreen, now: Double, changed: @escaping @MainActor () -> Void) -> CGFloat {
         let display = number(of: screen)
         guard let kept = seen[display] else {

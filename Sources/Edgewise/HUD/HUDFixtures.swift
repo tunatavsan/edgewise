@@ -73,13 +73,33 @@ enum HUDFixtures {
 
     // MARK: Top edge
 
+    /// The strip the engine offers (`PlacementStrip.standard`): thirds, halves and two thirds either side of fill, and
+    /// center. The finger begins on fill.
+    static let strip: [PlacementHUD.Layout] = PlacementStrip.standard.compactMap {
+        PlacementHUD.Layout(rawValue: $0.rawValue)
+    }
+    static let stripStart = PlacementStrip.start(of: PlacementStrip.standard)
+    /// The same strip for a window Edgewise put in the left half: that slot puts it back where it was.
+    static let restoreStrip: [PlacementHUD.Layout] = strip.map { $0 == .leftHalf ? .restore : $0 }
+
+    /// Window placement over `visible` (a screen's visible frame): `layouts` along the strip, each target where the
+    /// engine's geometry puts a window of an invented size there; restore goes back to an invented earlier frame.
     static func placement(
-        selected: Int, lead: Double = 0, phase: ScrubHUD.Phase = .scrubbing, visible: CGRect, failure: String? = nil
+        _ layouts: [PlacementHUD.Layout] = strip, selected: Int, lead: Double = 0, phase: ScrubHUD.Phase = .scrubbing,
+        visible: CGRect, failure: String? = nil
     ) -> PlacementHUD {
-        PlacementHUD(
-            layouts: PlacementHUD.Layout.standard, selected: selected, lead: lead, phase: phase,
-            targets: failure == nil ? PlacementGeometry.targets(in: visible) : [], screen: visible,
-            appName: failure == nil ? "Quillpad" : nil, failure: failure)
+        let targets = layouts.map { layout in
+            guard layout != .restore, let window = WindowLayout(rawValue: layout.rawValue) else {
+                return CGRect(
+                    x: visible.minX + visible.width * 0.18, y: visible.minY + visible.height * 0.2,
+                    width: visible.width * 0.46, height: visible.height * 0.58
+                ).integral
+            }
+            return PlacementGeometry.target(for: window, in: visible, gap: 8, window: CGSize(width: 900, height: 640))
+        }
+        return PlacementHUD(
+            layouts: layouts, selected: selected, lead: lead, phase: phase, targets: failure == nil ? targets : [],
+            screen: visible, appName: failure == nil ? "Quillpad" : nil, failure: failure)
     }
 
     static let outputs = [

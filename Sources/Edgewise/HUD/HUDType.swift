@@ -2,38 +2,38 @@ import AppKit
 import EdgewiseCore
 import SwiftUI
 
-/// The HUD's type styles, from the mockup. Widths are measured with the same fonts, so a part can size itself (and
-/// animate its size) before SwiftUI lays it out.
+/// The HUD's type styles: compact, for a small island. Widths are measured with the same fonts, so a content can
+/// size itself (and the island) before SwiftUI lays it out.
 enum HUDType {
     /// A level's value: "62", "1 200".
     case number
-    /// Next to it: the output's name, "nits", "%".
+    /// Small words: the level's caption (the output's name, "Brightness"), "nits".
     case unit
     case title
     case artist
     /// The song's elapsed and remaining time.
     case time
-    /// The skip chip's running total.
-    case chip
-    /// The top strip's label.
+    /// The skip count: "+20 s".
+    case count
+    /// The strip's label.
     case label
     case toast
     case detail
-    /// The XDR badge.
-    case badge
+    /// The XDR mark.
+    case mark
 
     private var spec: (size: CGFloat, weight: NSFont.Weight, tabular: Bool, tracking: CGFloat) {
         switch self {
-        case .number: (19, .semibold, true, -0.2)
-        case .unit: (13, .medium, false, 0)
-        case .title: (17, .semibold, false, -0.2)
-        case .artist: (14, .medium, false, 0)
-        case .time: (11.5, .semibold, true, 0)
-        case .chip: (18, .bold, true, 0)
-        case .label: (13.5, .semibold, false, 0)
-        case .toast: (15, .semibold, false, 0)
-        case .detail: (12, .medium, false, 0)
-        case .badge: (10.5, .bold, false, 0.6)
+        case .number: (17, .semibold, true, -0.2)
+        case .unit: (12, .medium, false, 0)
+        case .title: (15, .semibold, false, -0.15)
+        case .artist: (13, .medium, false, 0)
+        case .time: (10.5, .semibold, true, 0)
+        case .count: (11.5, .bold, true, 0)
+        case .label: (12.5, .semibold, false, 0)
+        case .toast: (14, .semibold, false, 0)
+        case .detail: (11.5, .medium, false, 0)
+        case .mark: (9, .bold, false, 0.6)
         }
     }
 
@@ -75,14 +75,13 @@ extension Text {
     }
 }
 
-/// The HUD's few colours: white light on dark glass, and the boost's gold.
+/// The HUD's few colours: white light on dark glass, the boost's gold, and amber for what could not be done.
 enum HUDColor {
     static let gold = Color(red: 1, green: 0.757, blue: 0.369)
     static let goldText = Color(red: 1, green: 0.863, blue: 0.596)
     static let goldLight = Color(red: 1, green: 0.89, blue: 0.604)
     static let goldDeep = Color(red: 1, green: 0.749, blue: 0.353)
     static let caution = Color(red: 1, green: 0.72, blue: 0.42)
-    static let previewFill = Color(red: 150 / 255, green: 160 / 255, blue: 1)
 }
 
 /// App icons by bundle identifier, drawn once each into a bitmap of the size the HUD shows them at.

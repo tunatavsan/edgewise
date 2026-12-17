@@ -118,15 +118,15 @@ public enum HUDPosition: String, Codable, Sendable, CaseIterable {
     case bottom
 }
 
-/// How the HUD's dark, frosted Liquid Glass looks. The raw values are those of earlier looks, kept so saved settings
-/// still decode: `dock` is now the frosted look, `lens` the smoky one, `clear` the light one.
+/// How the HUD island's dark Liquid Glass looks: the system's regular glass under a black tint, with no frost of its
+/// own, so what is behind shows through as colour and soft shapes. The raw values are those of earlier looks, kept so
+/// saved settings still decode: `dock` is now the default tint, `lens` the darker one, `clear` the lighter one.
 public enum GlassLook: String, Codable, Sendable, CaseIterable {
-    /// Frosted: the glass tinted dark, over an even blur of the desktop, so what is behind reads only as colour. The
-    /// default.
+    /// Frosted: a light black tint (about a quarter) over the system's glass. The default.
     case dock
-    /// Smoke: the glass tinted dark, with the system's own lighter frost.
+    /// Smoke: a darker tint, for bright or busy backgrounds.
     case lens
-    /// Light: a lighter tint over the system's frost.
+    /// Light: the lightest tint; the most of what is behind shows through.
     case clear
 }
 
