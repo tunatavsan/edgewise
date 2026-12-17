@@ -14,7 +14,6 @@ enum Motion {
         let response: Double
         let damping: Double
 
-        // SwiftUI's spring: the HUD has a `Spring` of its own.
         var spring: SwiftUI.Spring { SwiftUI.Spring(response: response, dampingRatio: damping) }
         var animation: Animation { .spring(spring) }
 
@@ -62,8 +61,30 @@ enum Motion {
     /// The gap between two rows of the result arriving, seconds.
     static let revealStagger = 0.04
 
+    // The HUD's own changes, from the approved mockup. Each element enters from its own screen edge and leaves toward
+    // it; these are the springs it travels on, run by the HUD's display link (`MotionTrack`).
+    /// A level capsule and its tag sliding in from their screen edge.
+    static let edgeIn = Curve(response: 0.42, damping: 0.8)
+    /// Anything of the HUD leaving toward its edge: no overshoot, so nothing bounces on its way out.
+    static let out = Curve(response: 0.34, damping: 1)
+    /// The song card rising from just above the Dock.
+    static let cardRise = Curve(response: 0.5, damping: 0.8)
+    /// Something small popping out: the skip chip, the XDR badge, a toast. Feedback, so it overshoots.
+    static let chipPop = Curve(response: 0.3, damping: 0.62)
+    /// A mark gliding to where it is going: the progress line after a skip, the top strip's highlight, the boost
+    /// re-scaling the brightness track.
+    static let glide = Curve(response: 0.45, damping: 0.9)
+    /// The top strip dropping from under the notch or the menu bar.
+    static let stripDrop = Curve(response: 0.44, damping: 0.82)
+    /// The window placement preview moving between layouts on the screen.
+    static let windowMove = Curve(response: 0.5, damping: 0.86)
+    /// A rubber pull let go: back with one small ring.
+    static let release = Curve(response: 0.34, damping: 0.55)
+
     /// Every spring's stand-in under Reduce Motion: a short fade, nothing moving.
     static let crossfade = Animation.easeInOut(duration: 0.16)
+    /// The same fade in seconds, for motion the HUD runs itself.
+    static let crossfadeSeconds = 0.16
 
     // The live drawing, run by the display link at the display's rate (120 Hz on ProMotion), in seconds.
     /// A finger's light coming up as it lands.

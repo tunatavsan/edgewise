@@ -2,7 +2,8 @@
 
 Edgewise has one window and no menu bar item. Everything it does happens on the trackpad, so the window is built
 around a drawing of the trackpad: you point at a part of the glass and set what that part does. This document is the
-design system behind `Sources/Edgewise/UI/`. The HUD (`Sources/Edgewise/HUD/`) has its own look and is not covered here.
+design system behind `Sources/Edgewise/UI/`. The HUD (`Sources/Edgewise/HUD/`) has its own look, described in
+[The HUD](#the-hud); it shares the window's motion table.
 
 ## The idea
 
@@ -97,11 +98,12 @@ This mode is immersive. While a run is in progress, the window has nothing else 
 
 This mode is a native grouped `Form`, 580 pt wide and centred in the window. Its sections are General, Feedback,
 Display, Keys, Edges, Media, Advanced and About. Every field of `EdgewiseCore.Settings` can be changed either here or
-in the inspector, with two exceptions that are deliberate:
+in the inspector, with three exceptions that are deliberate:
 
 - The thirty-odd gesture thresholds are tuned by Calibrate, not by hand. Only the edge width is shown, as the edge
   zone's size in the inspector. Advanced has **Reset…** to put them back to their defaults.
 - `media.skipChoices` is a constant list, not a user setting.
+- `appearance.position` is not shown: the edge-mapped HUD puts every part at its own edge and does not read it.
 
 ## Tokens
 
@@ -206,6 +208,108 @@ What moves, and how:
   rolling.
   Live fingers still follow the hand, because they are the hand.
 
+## The HUD
+
+The HUD is what Edgewise shows on screen while it works. Each part belongs to the edge it is controlled from and appears
+there, so the eye finds it where the finger is: the volume on the right edge, brightness on the left, the song card above
+the Dock, window placement and the switcher under the notch, toasts in the corner of a double tap. Parts are independent:
+several can be up at once, each comes and goes on its own. Sizes and places are in `HUD/HUDLayout.swift` and follow the
+approved mockup (drawn on a 1512 × 982 pt screen).
+
+| Part | Where | What it shows |
+|---|---|---|
+| Volume | a 58 × 250 pt capsule 12 pt in from the right edge, centred | the fill rising from the bottom; the speaker glyph at the top following the level and mute. A glass tag beside it rides with the fill's tip: the number and the output (its kind's glyph and name, "AirPods Pro"). A new output swaps in. A headphone limit is a line across the track. Muted dims the fill and the tag says Muted |
+| Brightness | the same capsule on the left edge | the tag shows nits (percent when unknown). With the XDR boost the track rescales: the system's cap becomes a line at 72 %, the fill above it turns gold, the tag gets a gold dot, an XDR badge, and "max …" when the panel is held below its peak. A reason the boost will not come on ("Battery low") shows in the tag |
+| Pull past a wall | either capsule | the capsule stretches toward the wall like rubber (up to 26 pt, 5 pt thinner) and springs back with one ring when let go |
+| Song card | 470 × 112 pt, centred, 15 pt above the Dock (or a replacement dock seen at the bottom) | cover with the playing app's icon, title, artist, a thin progress line with elapsed and remaining time, the play state. Live streams leave out the line |
+| Skip chip | beside the card, on the tap's side | "+10 s", counting on with each tap (+20, +30) and bouncing; a ghost mark on the line shows where playback is going while the line glides there |
+| Next and previous | the card | cover and words slide the way the finger went; a song that changes by itself rises in place |
+| Window placement | a 316 × 84 pt strip 7 pt under the menu bar or the notch | three slots (left half, fill, right half) as mini layouts, the highlight gliding under the finger, the layout's name below. On the screen itself a rounded preview glides to where the window will land, leaning toward the next layout as the finger heads there. Committed: the preview fades as the window moves and the strip goes up. Cancelled: everything retracts. A failure ("No window to place") replaces the name, in amber, with no preview, for 1.6 s |
+| Switcher | the same strip | apps by icon, tabs by initial, sound outputs by glyph; more than nine scroll so the highlight stays in view; the pick pops as the finger lifts |
+| Toast | in the top corner of a double tap; otherwise above the Dock (above the card when one is up) | a glyph and a word ("Muted"); a failure dims the word and adds the reason in amber. It pops out of its corner and leaves by shrinking back into it |
+
+Nothing playing, and a command the player refused, are toasts above the Dock, not cards. `AppearanceSettings.position`
+is no longer read (every part has its edge); it stays in the settings so saved files decode.
+
+### Material
+
+Dark, frosted Liquid Glass: the desktop behind reads only as colour, never as shapes, with the glass's fine bright rim and
+its specular line along the top.
+
+- **Live.** Each surface is the system's Liquid Glass, SwiftUI `glassEffect(.regular.tint(.black.opacity(0.6)))` cut to
+  the surface's shape (a capsule, or a continuous rounded rectangle: card 30 pt, strip 28 pt). Measured off screen, it
+  is the same glass as `NSGlassEffectView` in the regular style: its `glassBackground` filter carries the same 77 values
+  at the card's size. The darkness comes from the glass's own tint, never from an opaque slab behind it (which makes
+  glass dead and flat). The default look adds an even blur of the desktop under the glass (`FrostLayer`, 24 pt, a little
+  more saturation), so what the glass bends is already only colour.
+- **Rim.** Drawn over every surface, as in the mockup: a 0.6 pt hairline of white at 17 %, a 1 pt specular crescent
+  along the top inner edge (white 26 %), a fainter one along the bottom (8 %), and a soft sheen from the top (white 13 %
+  fading by 58 %). Increase Contrast makes the hairline 1 pt at 42 %.
+- **Shadow.** 0 18 44 black 42 % and 0 3 10 black 28 %, drawn only outside the outline so the glass still sees the
+  desktop under it. The overlay window itself has no shadow (a borderless window's shadow follows its rectangle).
+- **A window that is never key.** The HUD's panel never becomes key or main, so it never takes focus; but AppKit draws
+  glass in a window that is not active in its inactive look, paler and greyer (in the regular glass, blur opacity 0.55
+  instead of 0.3 and no vibrancy layer). The panel answers AppKit's `_hasActiveAppearance` and
+  `_hasActiveAppearanceIgnoringKeyFocus` with true, which gives the glass its active look; nothing else was found that
+  does (see `PRIVATE-APIS.md`).
+- **Looks** (Settings, Glass): *Frosted* (stored as `dock`, the default): tint 60 % and the extra frost. *Smoke*
+  (`lens`): tint 60 %, the system's frost only. *Light* (`clear`): tint 32 %. The stored names are the earlier looks',
+  kept so saved settings still decode.
+- **Reduce Transparency.** An opaque graphite plate (#272727 to #181818 from the top) with the same rim and shadow: the
+  shapes and type stay; only the see-through goes.
+
+### Motion
+
+The HUD moves on its own springs from the same table (`UI/Theme/Motion.swift`), run by its display link rather than by
+SwiftUI animations: every part enters from its own edge and leaves toward it, and nothing travels under Reduce Motion
+(every change is the 0.16 s crossfade).
+
+| Curve | Response | Damping | Arrives\* | Overshoot | For |
+|---|---|---|---|---|---|
+| `edgeIn` | 0.42 s | 0.80 | 425 ms | 1.5 % | a level capsule sliding in from its edge (90 pt out; its tag from 126 pt, fading in) |
+| `out` | 0.34 s | 1.0 | 360 ms | none | anything leaving toward its edge; nothing bounces on its way out |
+| `cardRise` | 0.50 s | 0.80 | 510 ms | 1.5 % | the card rising 150 pt from just above the Dock, growing from 90 % |
+| `chipPop` | 0.30 s | 0.62 | 305 ms | 8 % | small feedback popping out: the skip chip, the XDR badge, a toast, the play state, the switcher's pick |
+| `glide` | 0.45 s | 0.90 | 370 ms | 0.2 % | a mark gliding where it goes: the progress line after a skip, the strip's highlight, the boost rescaling the track |
+| `stripDrop` | 0.44 s | 0.82 | 425 ms | 1.1 % | the top strip dropping 70 pt from under the notch, grown from 55 % × 30 % |
+| `windowMove` | 0.50 s | 0.86 | 365 ms | 0.5 % | the window placement preview gliding between layouts |
+| `release` | 0.34 s | 0.55 | 470 ms | 13 % | a rubber pull let go, back with one ring |
+
+The shared transitions stay the window's: content replaced in place uses `swap` (an output's name, the strip's label, a
+song that changed by itself), next and previous use `push` sideways (staggered so two titles never read over each
+other), small things land with `PopEffect`, a late cover replaces the placeholder on `hover` (180 ms, never a slow fade),
+and numbers roll with `ContentTransition.digits` on `level`.
+
+**Live values follow the finger at the display's rate with no spring:** the fill, the tag riding with it and the pull
+are drawn where the engine says, which already smooths them. A pull that drops by more than 12 % at once (the finger let
+go) springs back on `release`.
+
+**120 Hz.** While anything moves, `NSScreen.displayLink` (on the main thread, at the screen's rate, asking for 80 to 120
+Hz) draws each frame for the moment it reaches the screen (`targetTimestamp`); it pauses as soon as nothing moves, and a
+one-shot timer wakes the HUD for the next deadline. Every motion is a `MotionTrack`, a spring as a function of time, so
+an interrupted change turns from where it is with the speed it has. To check the rate on a ProMotion screen:
+
+    defaults write com.tavsan.edgewise hud.frameLog -bool true
+    log stream --predicate 'subsystem == "com.tavsan.edgewise" && category == "hud"'
+
+One line per motion when it settles: `card rise: 61 frames, median 8.3 ms, worst 16.7 ms`. Read at launch.
+
+**Idle.** With nothing on screen the overlay is ordered out, and there is no display link, no timer and nothing for
+SwiftUI to update. A level tick changes only that level's view (`HUDStage` has one observed property per part).
+
+**Covers come with the card.** A card's cover is decoded off the main thread as its update arrives (a 240 px thumbnail,
+kept by artwork for twelve songs), and the card comes up with it in the same frame; it waits at most 0.25 s, after which
+it rises with the placeholder and the cover replaces it as soon as it is ready. The placeholder is only for a song with no
+artwork at all.
+
+### Preview
+
+Settings, Display, **Preview** plays every part live on screen with invented data in one 13 s sequence
+(`UI/Settings/HUDPreview.swift`): the volume slides in and follows a finger and changes to AirPods; brightness climbs to
+the wall, is pulled past it and the XDR boost snaps in; a song card rises and two skip taps count to +20 s; the strip drops
+and its preview glides to the left half; two corner toasts. Only the HUD is shown; no level, song or window changes.
+`--snapshot-hud` renders the same sequence at five moments (`preview-*.png`).
+
 ## Copy
 
 Sentence case. Verbs on buttons ("Start Calibration", "Apply Settings", "Grant Access…"). Each control gets at most
@@ -233,6 +337,22 @@ animates. Rolling digits are drawn by hand in a frame, because SwiftUI's own rol
 | `mode-switch` | Gestures fades out quickly; Calibrate settles in from just below |
 | `calibration-step` | a tap lands: the chip pops, the counter rolls, the instruction swaps, the target glides one cell right |
 | `attempt-chip` | close-up of the chip growing from a third of its size, past its size by about 4 %, and settling |
+
+`Edgewise --snapshot-hud=<folder>` does the same for the HUD: every state of every part as a whole 1512 × 982 pt screen at
+2×, over a desktop drawn like the mockup's (a bright wallpaper, a light window, the menu bar with the notch, the Dock), from
+the same timeline that drives the screen. Glass is composited by the window server and cannot be drawn off screen, so
+these pictures use a stand-in made from the mockup's recipe: the desktop blurred 34 pt, its light kept at 62 % and its
+colour raised by half, under a smoky black at 56 % with a faint light from the top, and the same rim and shadow. It is
+for snapshots only; on screen the HUD is the system's glass. Its filmstrips:
+
+| Filmstrip | What to notice |
+|---|---|
+| `volume-enter` | the capsule slides in from the right edge with a 1.5 % overshoot, the tag a little behind it, then fill and tag follow the finger frame by frame |
+| `card-rise` | the card rises above the Dock as the +10 s chip pops out of its side; a second tap counts it to +20 and the line glides |
+| `placement-drop` | the strip drops under the notch; the preview glides from the whole screen to the left half as the finger leans |
+| `boost-snap` | the capsule pulled past the wall springs back as the boost snaps in: the track rescales, the fill turns gold, the badge pops |
+| `output-swap` | the tag's output changes from the speakers to AirPods, its width following |
+| `toast` | a corner toast pops out of its corner, stays, and shrinks back into it |
 
 ## Research: what came from where
 

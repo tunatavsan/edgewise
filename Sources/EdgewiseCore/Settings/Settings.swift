@@ -109,7 +109,8 @@ public struct FeedbackSettings: Codable, Sendable, Equatable {
     public init() {}
 }
 
-/// Where the level HUD appears on the screen under the pointer.
+/// Where the level HUD appeared on the screen. The edge-mapped HUD puts every part at its own edge and no longer reads
+/// it; it is kept so saved settings still decode.
 public enum HUDPosition: String, Codable, Sendable, CaseIterable {
     /// The middle of the screen.
     case centre
@@ -117,14 +118,15 @@ public enum HUDPosition: String, Codable, Sendable, CaseIterable {
     case bottom
 }
 
-/// Which Liquid Glass the HUD is made of. The system's public glass only blurs what is behind a separate window;
-/// the Dock's and the lens's glass also bend it at the edges.
+/// How the HUD's dark, frosted Liquid Glass looks. The raw values are those of earlier looks, kept so saved settings
+/// still decode: `dock` is now the frosted look, `lens` the smoky one, `clear` the light one.
 public enum GlassLook: String, Codable, Sendable, CaseIterable {
-    /// Glossy, tinted, bends the backdrop strongly at the edges, like the Dock.
+    /// Frosted: the glass tinted dark, over an even blur of the desktop, so what is behind reads only as colour. The
+    /// default.
     case dock
-    /// Nearly transparent with a distorted edge, like a magnifying lens.
+    /// Smoke: the glass tinted dark, with the system's own lighter frost.
     case lens
-    /// The system's public clear glass: blurs, hardly bends.
+    /// Light: a lighter tint over the system's frost.
     case clear
 }
 
@@ -132,6 +134,7 @@ public struct AppearanceSettings: Codable, Sendable, Equatable {
     public var showHUD = true
     /// Seconds the HUD stays after the finger lifts.
     public var hideDelay: Double = 1.2
+    /// Not used by the edge-mapped HUD (each part has its own edge); kept so saved settings still decode.
     public var position: HUDPosition = .bottom
     /// Show the level as soon as a finger rests on an edge, before it slides.
     public var showOnTouch = true

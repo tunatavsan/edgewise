@@ -212,24 +212,20 @@ extension HapticStrength {
     var title: String { rawValue.capitalized }
 }
 
-extension HUDPosition {
-    var title: String { self == .centre ? "Centre" : "Above the Dock" }
-}
-
 extension GlassLook {
     var title: String {
         switch self {
-        case .dock: "Dock"
-        case .lens: "Lens"
-        case .clear: "Clear"
+        case .dock: "Frosted"
+        case .lens: "Smoke"
+        case .clear: "Light"
         }
     }
 
     var explanation: String {
         switch self {
-        case .dock: "Glossy and tinted, bends the edges like the Dock."
-        case .lens: "Nearly invisible, with a magnifying rim."
-        case .clear: "The system’s clear glass: a soft blur."
+        case .dock: "Dark and deeply frosted: what is behind shows only as colour."
+        case .lens: "Dark glass with the system’s own, lighter frost."
+        case .clear: "A lighter tint over the system’s frost."
         }
     }
 }

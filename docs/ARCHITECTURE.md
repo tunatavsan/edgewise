@@ -32,7 +32,7 @@ Sources/
     Platform/       Trackpad input, haptics, pointer, event taps, system actions, permissions
     Levels/         Audio output, display brightness, the XDR boost, the level controller
     Media/          The now-playing helper's host, media keys as a last resort
-    HUD/            The glass island: scene, painter, glass, spring physics, frame clock
+    HUD/            The edge-mapped glass HUD: timeline, motion tracks, surfaces, views, overlay controller
     UI/             The window (Gestures, Calibrate, Settings), the trackpad drawing, the design tokens
     Calibration/    The calibration controller
     App/            main.swift and the engine that composes the modules
@@ -83,8 +83,11 @@ to the engine or to a platform module directly.
 - **Levels** reads and writes volume through CoreAudio, brightness through DisplayServices, and runs the XDR boost
   (`BoostOutput`). Callers always get cached values; writes and the boost's gamma work run on queues of their own.
 - **Media** hosts the helper and sends commands (see below).
-- **HUD** is one floating panel of Liquid Glass that morphs between a level plate, a song card, the app-switcher strip
-  and a toast. It never becomes key or main, so it never takes focus or clicks. It draws on a display link at 80 to 120 Hz.
+- **HUD** is one clear overlay over the screen in use, with each part at the edge it is controlled from: level
+  capsules on the sides, the song card above the Dock, window placement and the switcher under the notch, toasts in
+  their corner, all dark frosted Liquid Glass. A pure timeline (`HUDTimeline`) says where every part stands at any
+  moment; the screen, snapshots and filmstrips draw from it. The overlay never becomes key or main, so it never takes
+  focus or clicks. It draws on a display link at 80 to 120 Hz while anything moves and is ordered out when nothing shows.
 - **UI** is one window with three modes; there is no menu bar item (see `docs/DESIGN.md`). The trackpad drawing is fed by a lock-protected
   snapshot (`LiveTouches`) that the touch queue writes about 125 times a second and the drawing reads once per display frame.
 - **Engine / App** (`App/`) composes all of the above: it receives frames, runs the pipeline, routes each event to

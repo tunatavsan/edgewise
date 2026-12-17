@@ -6,7 +6,7 @@ Edgewise is a macOS app that turns the edges of your MacBook's trackpad into
 controls: slide along the right edge for volume and the left edge for brightness (all the way into the XDR panel's extra
 headroom), tap or flick along the bottom edge to control whatever is playing, rest a finger on the top edge and slide
 to switch apps, double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
-haptic and a small glass display above the Dock, and every gesture can be bound to something else.
+haptic and a dark glass display at the edge you touched, and every gesture can be bound to something else.
 
 ![The window: a live drawing of the trackpad with every zone; the bottom flick is selected and its inspector is open](docs/images/window-dark.jpg)
 
@@ -40,10 +40,11 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
   play or pause, next, previous, skip forward or back, mute, Mission Control, app windows, show desktop, apps, lock
   screen, screenshot, open an app, run a Shortcut, or press a keyboard shortcut. The edges can be set to volume,
   brightness or off; the top edge to app switcher, tabs or off.
-- **Its own display.** A glass capsule above the Dock (or in the middle of the screen) shows the level and, for
-  brightness, the nits; it turns into a card with cover, title and position for the song, and into a row of icons for
-  the app switcher. It never takes focus or clicks. The keyboard's volume and brightness keys use it too. It is drawn
-  at up to 120 Hz.
+- **Its own display, at the edge you touch.** Dark, frosted Liquid Glass: the volume rises in a capsule on the right
+  edge with the output it plays through, brightness on the left in nits (gold past the system's cap), the song card
+  above the Dock with its cover, progress and skip count, window places and the switcher under the notch, and small
+  toasts in the corner you tapped. It never takes focus or clicks. The keyboard's volume and brightness keys use it
+  too. It is drawn at up to 120 Hz.
 - **Haptics.** Ticks on the trackpad for steps, stops, ends, a finger arming the top edge and every action carried out.
   Three strengths.
 - **Calibration.** About two minutes of guided gestures and ordinary use (slides, taps, flicks, double taps, pointer,
@@ -60,7 +61,7 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 | ![Settings](docs/images/settings-light.jpg) | ![Song card](docs/images/hud-song-card.png) |
 | ![Volume](docs/images/hud-volume.png) | ![Brightness boost](docs/images/hud-brightness-boost.png) |
 
-![App switcher strip](docs/images/hud-app-switcher.png)
+![Window placement under the notch, its preview on the left half](docs/images/hud-window-placement.png)
 
 The pictures are rendered off screen with invented data (`Edgewise --snapshot-ui=<folder>` and `--snapshot-hud=<folder>`).
 

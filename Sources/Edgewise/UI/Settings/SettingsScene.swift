@@ -134,13 +134,9 @@ struct SettingsScene: View {
                 }
             } label: {
                 Text("Show the HUD")
-                Text("Edgewise’s own level and song display, made of Liquid Glass.")
+                Text("Levels at their edges, the song above the Dock, window places under the notch: dark, frosted Liquid Glass. Preview plays them all.")
             }
             Group {
-                Picker("Position", selection: $state.settings.appearance.position) {
-                    ForEach([HUDPosition.bottom, .centre], id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
                 Picker(selection: $state.settings.appearance.glass) {
                     ForEach(GlassLook.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
@@ -162,12 +158,10 @@ struct SettingsScene: View {
         }
     }
 
-    /// A sample level from the right edge's control, so the look is judged where it appears.
+    /// Every part of the HUD in one short sequence on screen, with invented data (`HUDPreview`).
     private func previewHUD() {
-        let action = state.settings.edges.right == .off ? EdgeAction.volume : state.settings.edges.right
-        let level = action == .volume ? (state.levels.volume ?? 0.6) : (state.levels.brightness ?? 0.6)
-        state.actions?.previewHUD(
-            .level(LevelHUD(action: action, level: level, nits: action == .brightness ? state.levels.nits : nil)))
+        let actions = state.actions
+        HUDPreview.play { actions?.previewHUD($0) }
     }
 
     // MARK: Keys

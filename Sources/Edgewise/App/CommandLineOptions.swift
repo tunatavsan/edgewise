@@ -12,7 +12,7 @@ enum CommandLineOptions {
           --diagnose                health and a settings summary
           --selftest [--seconds=N]  run the gesture engine on live touches without acting, then report
           --snapshot-ui=<folder>    render the window's screens to PNG files, off screen
-          --snapshot-hud=<folder>   render the level display's states to PNG files, off screen
+          --snapshot-hud=<folder>   render every HUD state and motion filmstrip to PNG files, off screen
           --calibration-feed=<frames.jsonl>  run a recorded session through calibration, off screen
         """
 

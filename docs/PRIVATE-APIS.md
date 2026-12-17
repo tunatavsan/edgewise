@@ -10,8 +10,8 @@ Principles that apply to all of them:
 
 - **Nothing is linked against a private framework.** Each is opened with `dlopen` and its symbols resolved with `dlsym` at run
   time, so a missing symbol is a line in a report, not a crash at launch. (`grep -rn "dlsym\|dlopen" Sources` lists them.)
-- **Signatures are checked by use, not trusted.** Where a layout or a type matters (the touch record, the glass's integer
-  keys), the code checks it before acting and stops rather than acts on garbage.
+- **Signatures are checked by use, not trusted.** Where a layout or a type matters (the touch record, the HUD frost's
+  layer and filter), the code checks it before acting and stops rather than acts on garbage.
 - **A missing piece costs only the feature that needs it.** The table at the end says which.
 - Anything that can be done with a public API is. Private interfaces are used for the four jobs above and for the few system actions in the table at the end (Dock
   gestures, locking the screen, the glass look), and nothing else.
@@ -183,27 +183,31 @@ Chromium and Firefox accept only that; 17 and 18 are used for live streams and w
   has the app's own MediaRemote call as its last resort, and a position seek has no fallback at all (the HUD says
   "Couldn't reach the player").
 
-## Liquid Glass variants (AppKit)
+## The HUD's glass (AppKit and Core Animation)
 
-`Sources/Edgewise/HUD/HUDGlass.swift`. The public `NSGlassEffectView` blurs what is behind a separate window but does not bend
-it at the edges the way the Dock's and the lens's glass do. For the "dock" and "lens" looks, Edgewise sets two private,
-integer-valued keys on the view through key-value coding, only after checking that the view has an integer getter and a
-one-argument setter of an integer type:
+The HUD is the system's public Liquid Glass (SwiftUI `glassEffect`, `Glass.regular` tinted black), drawn in a borderless
+panel that never becomes key. Two private pieces make it look as designed; neither changes what the glass is.
 
-- `_variant`: 2 for the Dock's glass, 20 for the lens's. The public clear style's own value is read first and put back for the
-  "clear" look.
-- `_subduedState`: AppKit's dull look for a window that is not key; Edgewise sets it to 0.
+**The active look in a window that is never key.** `Sources/Edgewise/HUD/HUDController.swift`, `HUDPanel`. AppKit draws
+Liquid Glass in its inactive look (paler and greyer) in any window it does not think is active, and the HUD's panel must
+never become key, or it would take focus from the app in front. Measured off screen on macOS 26 (the glass's
+`glassBackground` filter values, regular style, a panel that was never shown): in a plain panel the glass draws
+`inputBlurOpacity0` 0.55, `inputFaceColorMatrixBlack` 0.08 and its vibrancy layer at opacity 0; when the window answers
+`_hasActiveAppearance` with true it draws 0.3, 0.125 and opacity 1, the same as in a key window. `HUDPanel` therefore
+declares two Objective-C methods of AppKit's own names, `_hasActiveAppearance` and `_hasActiveAppearanceIgnoringKeyFocus`,
+both returning true. Nothing is called or set through private API: these are only answers AppKit asks for. The public
+alternatives were tried and change nothing: `NSGlassEffectView` has no such property in the 26.5 SDK, and SwiftUI's
+`controlActiveState` environment does not reach the glass. `_hasKeyAppearance` alone does not change it either.
 
-It also tunes the backdrop's blur by finding the `CABackdropLayer` in the glass's layer tree and setting `inputBlurRadius` and
-`inputBlurOpacity0` through `inputBlurOpacity4` on its filter, through the filter's own `inputKeys`, and remembers the originals so it
-can put them back. `HUDPanel` answers `_hasKeyAppearance`, `_hasActiveAppearance` and
-`_hasActiveAppearanceIgnoringKeyFocus` with true so the glass in a window that is never key draws active; these are only
-overrides that AppKit calls if it knows them.
+**The frost under the glass.** `Sources/Edgewise/HUD/HUDSurface.swift`, `FrostLayer`. The default look ("Frosted") puts an
+even blur of the desktop under each glass surface, so the glass bends colour and not shapes: a `CABackdropLayer` (looked up
+with `NSClassFromString`) with a `CAFilter` of type `gaussianBlur` (radius 24 pt, `inputNormalizeEdges` on) and one of type
+`colorSaturate` (1.35), with `windowServerAware` set so it sees the windows behind the HUD. It is built only when the
+classes exist, `CAFilter` answers `filterWithType:` and the layer answers `setWindowServerAware:`.
 
-**If it changes:** nothing but looks. A missing variant key leaves the public clear glass (logged once); missing blur keys
-leave the backdrop as the variant draws it; AppKit calling the overrides is harmless if it never does. Glass that AppKit
-keeps putting back into its subdued state is left as it is after ten tries rather than fought over every frame. With
-Reduce Transparency on, the HUD paints an opaque plate and the glass steps aside.
+**If it changes:** nothing but looks. If AppKit stops asking the window, the glass draws its inactive look (paler, greyer)
+and everything else stays. If the backdrop layer or its filters go, the Frosted look shows the system's own lighter frost,
+like the Smoke look. With Reduce Transparency on, the HUD draws an opaque graphite plate and uses neither.
 
 ## Other undocumented but public surfaces
 
@@ -228,7 +232,8 @@ Reduce Transparency on, the HUD paints an opaque plate and the glass steps aside
 | `SACLockScreenImmediate` | Instant lock (falls back to display sleep) | Everything else |
 | MediaRemote reading | Song card, position-based skips | Play, pause, next, previous, skip by interval, through the fallbacks |
 | MediaRemote sending | Direct commands (falls back to media keys for track commands) | Reading, everything else |
-| Private glass keys | The Dock-like bend of the HUD | The HUD, with public clear glass |
+| AppKit asking the window for its active look | The HUD glass's active look (it turns paler) | The HUD |
+| `CABackdropLayer` and `CAFilter` | The Frosted look's extra frost (it looks like Smoke) | The HUD and its glass |
 
 If something here stops working after a macOS update, run `Edgewise --devices` and open an issue with its output (it contains
 no personal data) and your macOS version.
