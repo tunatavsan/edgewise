@@ -7,6 +7,8 @@ enum CommandLineOptions {
           --devices                 list trackpads, the private symbols that resolve, and the actuator
           --levels                  read volume, brightness and the boost headroom (changes nothing)
           --now-playing[=seconds]   watch what the system reports as playing
+          --window                  show the window placement would act on and where it would put it (moves nothing)
+          --outputs                 list the sound outputs and what kind each is (changes nothing)
           --diagnose                health and a settings summary
           --selftest [--seconds=N]  run the gesture engine on live touches without acting, then report
           --snapshot-ui=<folder>    render the window's screens to PNG files, off screen
@@ -15,7 +17,7 @@ enum CommandLineOptions {
         """
 
     /// Options that take no value, and those written `--name=value` (or bare, where the value is optional).
-    private static let plain: Set<String> = ["--release", "--devices", "--levels", "--diagnose", "--selftest",
+    private static let plain: Set<String> = ["--release", "--devices", "--levels", "--window", "--outputs", "--diagnose", "--selftest",
         "--now-playing", "--kill-helper", "--seek-here"]
     private static let valued: Set<String> = ["--now-playing", "--seconds", "--snapshot-ui", "--snapshot-hud",
         "--calibration-feed"]

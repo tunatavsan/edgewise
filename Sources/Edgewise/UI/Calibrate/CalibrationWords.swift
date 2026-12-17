@@ -11,7 +11,7 @@ import SwiftUI
         case .leftEdge: settings.edges.left == .off ? EdgeAction.brightness.symbol : settings.edges.left.symbol
         case .bottomTaps: "hand.tap.fill"
         case .bottomFlicks: "arrow.left.and.right"
-        case .topScrub: settings.top.mode == .off ? TopMode.appSwitcher.symbol : settings.top.mode.symbol
+        case .topScrub: settings.top.mode == .off ? TopMode.windowPlacement.symbol : settings.top.mode.symbol
         case .cornerTaps: "square.grid.2x2"
         case .pointer: "cursorarrow.motionlines"
         case .typing: "keyboard"

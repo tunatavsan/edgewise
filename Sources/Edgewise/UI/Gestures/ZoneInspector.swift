@@ -146,7 +146,7 @@ private struct ZonePage: View {
                     .font(Theme.Typeface.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if state.settings.top.mode == .tabs { accessibilityNote }
+                if [.tabs, .windowPlacement].contains(state.settings.top.mode) { accessibilityNote }
             case .bottom(let bottom):
                 GroupLabel("Action")
                 ActionRow(state: state, trigger: bottom.trigger, label: nil) { navigator.choosing = bottom.trigger }

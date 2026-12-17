@@ -110,8 +110,17 @@ protocol MediaControlling: AnyObject, Sendable {
     /// Performs `action` (not a media action and not `muteToggle`, which the engine routes elsewhere). Returns nil
     /// on success or a short reason it could not ("Needs Accessibility").
     func perform(_ action: Action) -> String?
-    /// The items a top-edge scrub steps through for `mode`, the current one first.
+    /// The items a top-edge scrub steps through for `mode`: for apps the current one first, for sound outputs in the
+    /// system's order. Empty for tabs and for window placement (which has `placementPlan()`).
     func scrubItems(for mode: TopMode) -> [ScrubHUD.Item]
-    /// Activates the item chosen by a scrub (an app), or moves `steps` tabs (positive: forward) for `.tabs`.
+    /// The index in `items` a scrub starts on: the current sound output; 0 for anything else.
+    func scrubStart(for mode: TopMode, items: [ScrubHUD.Item]) -> Int
+    /// A window placement scrub began: reads the window in front and keeps it for the lift.
+    func placementPlan() -> PlacementPlan
+    /// The plan `placementPlan()` returned last, until the lift uses it.
+    var pendingPlacement: PlacementPlan? { get }
+    /// Carries out what a scrub chose: activates an app, switches the sound output to `item`, moves `steps` tabs
+    /// (positive: forward) for `.tabs`, or places the window in layout `steps` (0 left half, 1 fill, 2 right half).
+    /// Returns nil on success or a short reason.
     func commitScrub(_ mode: TopMode, item: ScrubHUD.Item?, steps: Int) -> String?
 }

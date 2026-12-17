@@ -65,7 +65,7 @@ import os
         let relay = HUDRelay { [weak hud] update in hud?.apply(update) }
         let levels = LevelController(haptics: haptics, hud: { relay.send($0) })
         let media = MediaController()
-        let system = SystemActions()
+        let system = SystemActions(levels: levels)
         let calibration = CalibrationController(state: state, haptics: haptics, window: { Engine.mainWindow() })
         let core = EngineCore(
             levels: levels, haptics: haptics, calibration: calibration, live: state.live, relay: relay,
@@ -347,7 +347,14 @@ import os
         default:
             let failure = system.perform(action)
             if let failure { Self.log.info("\(action.logTitle, privacy: .public) failed: \(failure, privacy: .public)") }
-            relay.send(.toast(ActionToast(symbol: action.symbol, title: action.title, failure: failure)))
+            let corner: Corner? =
+                switch trigger {
+                case .topLeftDoubleTap: .topLeft
+                case .topRightDoubleTap: .topRight
+                default: nil
+                }
+            relay.send(
+                .toast(ActionToast(symbol: action.symbol, title: action.title, failure: failure, corner: corner)))
             haptics.play(failure == nil ? .confirm : .limit)
             logAction(action, trigger: trigger, failure: failure)
         }
@@ -500,23 +507,33 @@ import os
     // MARK: Top-edge scrub
 
     private func scrubBegan(_ mode: TopMode, generation: Int) {
-        core.scrubItems(system.scrubItems(for: mode), generation: generation)
+        if mode == .windowPlacement {
+            core.scrubPlacement(system.placementPlan(), generation: generation)
+            return
+        }
+        let items = system.scrubItems(for: mode)
+        core.scrubItems(items, start: system.scrubStart(for: mode, items: items), generation: generation)
     }
 
     private func scrubCommitted(_ commit: ScrubCommit) {
         guard !stopping else { return }
+        if commit.mode == .windowPlacement {
+            placementCommitted(commit)
+            return
+        }
         let items = commit.items ?? system.scrubItems(for: commit.mode)
-        let count: Int? = commit.mode == .appSwitcher ? items.count : nil
-        let position = ScrubMath.position(millimetres: commit.millimetres, step: commit.step, count: count)
-        let item = commit.mode == .appSwitcher && !items.isEmpty ? items[position.index] : nil
+        let start = commit.items == nil ? system.scrubStart(for: commit.mode, items: items) : commit.start
+        let listed = commit.mode == .appSwitcher || commit.mode == .outputDevice
+        let position = ScrubMath.position(
+            millimetres: commit.millimetres, step: commit.step, count: listed ? items.count : nil, start: start)
+        let item = listed && !items.isEmpty ? items[position.index] : nil
         let failure = system.commitScrub(commit.mode, item: item, steps: position.index)
         if !items.isEmpty {
             relay.send(.scrub(ScrubHUD(items: items, selected: position.index, lead: 0, phase: .committed)))
         }
-        let moved = position.index != 0
+        let moved = position.index != start
         if let failure {
-            let title = commit.mode == .tabs ? "Switch tabs" : "Switch apps"
-            relay.send(.toast(ActionToast(symbol: "macwindow.on.rectangle", title: title, failure: failure)))
+            relay.send(.toast(ActionToast(symbol: commit.mode.symbol, title: commit.mode.title, failure: failure)))
             haptics.play(.limit)
         } else if moved {
             haptics.play(.confirm)
@@ -524,14 +541,37 @@ import os
         guard moved || failure != nil else { return }
         let done: String
         if let item {
-            done = "Switched to \(item.title)"
+            done = commit.mode == .outputDevice ? "Sound now plays on \(item.title)" : "Switched to \(item.title)"
         } else {
             let steps = abs(position.index)
             done = "\(steps) \(steps == 1 ? "tab" : "tabs") \(position.index > 0 ? "forward" : "back")"
         }
         log(
             GestureLogEntry(
-                title: "Top edge", detail: failure ?? done, symbol: "macwindow.on.rectangle", accepted: failure == nil))
+                title: "Top edge", detail: failure ?? done, symbol: commit.mode.symbol, accepted: failure == nil))
+    }
+
+    /// The finger lifted from a window placement scrub: move the window, then say how it went.
+    private func placementCommitted(_ commit: ScrubCommit) {
+        let plan = commit.placement ?? system.pendingPlacement
+            ?? PlacementPlan(targets: [], screen: nil, appName: nil, failure: "No window to place")
+        let layouts = PlacementHUD.Layout.allCases
+        let position = ScrubMath.position(
+            millimetres: commit.millimetres, step: commit.step, count: layouts.count, start: ScrubMath.placementStart)
+        let failure = plan.failure ?? system.commitScrub(.windowPlacement, item: nil, steps: position.index)
+        relay.send(
+            .placement(
+                PlacementHUD(
+                    layouts: layouts, selected: position.index, lead: 0, phase: failure == nil ? .committed : .cancelled,
+                    targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: failure)))
+        haptics.play(failure == nil ? .confirm : .limit)
+        let name = plan.appName ?? "window"
+        let words = ["left half", "full screen", "right half"]
+        log(
+            GestureLogEntry(
+                title: "Top edge", detail: failure ?? "\(name) to \(words[position.index])",
+                symbol: TopMode.windowPlacement.symbol, accepted: failure == nil))
+        Self.log.info("placement: \(failure ?? "done", privacy: .public)")
     }
 
     // MARK: Recent gestures and upkeep

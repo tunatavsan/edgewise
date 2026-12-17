@@ -179,8 +179,11 @@ enum SystemActionRoute: Equatable, Sendable {
     /// Running regular apps, most recently activated first (process IDs).
     private var recent: [pid_t] = []
     private var observers: [any NSObjectProtocol] = []
+    private let levels: LevelController
+    private let placer = WindowPlacer()
 
-    init() {
+    init(levels: LevelController) {
+        self.levels = levels
         let workspace = NSWorkspace.shared
         recent = workspace.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
         if let front = workspace.frontmostApplication, front.activationPolicy == .regular {
@@ -228,6 +231,11 @@ enum SystemActionRoute: Equatable, Sendable {
     }
 
     func scrubItems(for mode: TopMode) -> [ScrubHUD.Item] {
+        if mode == .outputDevice {
+            return levels.audio.outputs().map {
+                ScrubHUD.Item(id: $0.uid, title: $0.name, isApp: false, symbol: $0.kind.symbol)
+            }
+        }
         // Tabs cannot be listed from outside the app: the strip for `.tabs` has no items, only steps.
         guard mode == .appSwitcher else { return [] }
         let running = NSWorkspace.shared.runningApplications.filter {
@@ -246,6 +254,21 @@ enum SystemActionRoute: Equatable, Sendable {
                 id: app.bundleIdentifier ?? "pid:\(app.processIdentifier)",
                 title: app.localizedName ?? app.bundleIdentifier ?? "App", isApp: true)
         }
+    }
+
+    func scrubStart(for mode: TopMode, items: [ScrubHUD.Item]) -> Int {
+        guard mode == .outputDevice, let current = currentOutputUID else { return 0 }
+        return items.firstIndex { $0.id == current } ?? 0
+    }
+
+    func placementPlan() -> PlacementPlan { placer.begin() }
+
+    var pendingPlacement: PlacementPlan? { placer.pendingPlan }
+
+    /// The default output's UID, from the cached list.
+    private var currentOutputUID: String? {
+        guard let device = levels.audio.snapshot()?.device else { return nil }
+        return levels.audio.outputs().first { $0.id == device }?.uid
     }
 
     func commitScrub(_ mode: TopMode, item: ScrubHUD.Item?, steps: Int) -> String? {
@@ -270,8 +293,17 @@ enum SystemActionRoute: Equatable, Sendable {
             var flags = CGEventFlags.maskControl
             if steps < 0 { flags.insert(.maskShift) }
             return Self.press(keyCode: CGKeyCode(kVK_Tab), flags: flags, times: abs(steps))
-        case .off, .windowPlacement, .outputDevice:
-            return nil  // TODO(wave4/core): window placement and output device
+        case .windowPlacement:
+            guard Permissions.isAccessibilityGranted else { return "Needs Accessibility" }
+            return placer.commit(index: steps)
+        case .outputDevice:
+            guard let item else { return nil }
+            // Choosing the output already in use changes nothing. The switch itself runs on the audio queue and the
+            // level display follows it, so the new name appears once it is real.
+            if item.id != currentOutputUID { levels.switchOutput(toUID: item.id) }
+            return nil
+        case .off:
+            return nil
         }
     }
 

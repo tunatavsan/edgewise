@@ -10,7 +10,7 @@ enum LevelProbe {
         let audio = AudioOutput()
         if let output = audio.snapshot() {
             print("output device: \(output.name)")
-            print("  id \(output.device), \(output.builtIn ? "built-in" : "external"), headphones \(output.headphones)")
+            print("  id \(output.device), \(output.kind.word), headphones \(output.headphones)")
             print("  volume \(percent(output.volume)), muted \(output.muted)")
             print("  volume settable \(output.settable), mute settable \(output.canMute)")
         } else {

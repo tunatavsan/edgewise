@@ -23,6 +23,10 @@ struct EngineHooks: Sendable {
 struct ScrubCommit: Sendable {
     var mode: TopMode
     var items: [ScrubHUD.Item]?
+    /// The index in `items` the scrub began on.
+    var start: Int
+    /// The window placement plan, when it had arrived.
+    var placement: PlacementPlan?
     var millimetres: Double
     var step: Double
 }
@@ -80,6 +84,9 @@ final class EngineCore: @unchecked Sendable {
         var mode: TopMode
         var step: Double
         var items: [ScrubHUD.Item]?
+        var placement: PlacementPlan?
+        /// The index the finger began on.
+        var start = 0
         var millimetres = 0.0
         var index = 0
         var moved = false
@@ -132,9 +139,14 @@ final class EngineCore: @unchecked Sendable {
         queue.async { self.levels.toggleMute() }
     }
 
-    /// The scrub's items, listed on the main actor.
-    func scrubItems(_ items: [ScrubHUD.Item], generation: Int) {
-        queue.async { self.receiveScrubItems(items, generation: generation) }
+    /// The scrub's items, listed on the main actor; `start` is the index the finger begins on.
+    func scrubItems(_ items: [ScrubHUD.Item], start: Int, generation: Int) {
+        queue.async { self.receiveScrubItems(items, start: start, generation: generation) }
+    }
+
+    /// A window placement scrub's plan, worked out on the main actor.
+    func scrubPlacement(_ plan: PlacementPlan, generation: Int) {
+        queue.async { self.receiveScrubPlacement(plan, generation: generation) }
     }
 
     /// A volume, brightness or mute key, on the media-key tap's thread: waits for the engine queue (which never waits
@@ -288,22 +300,36 @@ final class EngineCore: @unchecked Sendable {
             guard let current = scrub else { return }
             scrub = nil
             let commit = ScrubCommit(
-                mode: current.mode, items: current.items, millimetres: current.millimetres, step: current.step)
+                mode: current.mode, items: current.items, start: current.start, placement: current.placement,
+                millimetres: current.millimetres, step: current.step)
             onMain { $0.scrubCommitted(commit) }
         case .cancelled:
             // Armed only: nothing was shown, nothing to take down.
             guard let current = scrub else { return }
             scrub = nil
-            if let items = current.items, !items.isEmpty {
+            if let plan = current.placement {
+                relay.send(.placement(placementHUD(current, plan: plan, lead: 0, phase: .cancelled)))
+            } else if let items = current.items, !items.isEmpty {
                 relay.send(.scrub(ScrubHUD(items: items, selected: current.index, lead: 0, phase: .cancelled)))
             }
         }
     }
 
-    private func receiveScrubItems(_ items: [ScrubHUD.Item], generation: Int) {
+    private func receiveScrubItems(_ items: [ScrubHUD.Item], start: Int, generation: Int) {
         guard var current = scrub, current.generation == generation else { return }
         current.items = items
-        let position = self.position(of: current) ?? (0, 0)
+        current.start = start
+        let position = self.position(of: current) ?? (start, 0)
+        current.index = position.index
+        scrub = current
+        publish(current, lead: position.lead, phase: current.moved ? .scrubbing : .armed)
+    }
+
+    private func receiveScrubPlacement(_ plan: PlacementPlan, generation: Int) {
+        guard var current = scrub, current.generation == generation else { return }
+        current.placement = plan
+        current.start = ScrubMath.placementStart
+        let position = self.position(of: current) ?? (ScrubMath.placementStart, 0)
         current.index = position.index
         scrub = current
         publish(current, lead: position.lead, phase: current.moved ? .scrubbing : .armed)
@@ -311,20 +337,36 @@ final class EngineCore: @unchecked Sendable {
 
     private func position(of scrub: Scrub) -> (index: Int, lead: Double)? {
         switch scrub.mode {
-        case .appSwitcher:
+        case .appSwitcher, .outputDevice:
             guard let items = scrub.items else { return nil }
-            return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: items.count)
+            return ScrubMath.position(
+                millimetres: scrub.millimetres, step: scrub.step, count: items.count, start: scrub.start)
+        case .windowPlacement:
+            guard scrub.placement != nil else { return nil }
+            return ScrubMath.position(
+                millimetres: scrub.millimetres, step: scrub.step, count: PlacementHUD.Layout.allCases.count,
+                start: ScrubMath.placementStart)
         case .tabs:
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: nil)
-        case .off, .windowPlacement, .outputDevice:
-            return nil  // TODO(wave4/core): window placement and output device
+        case .off:
+            return nil
         }
     }
 
     private func publish(_ scrub: Scrub, lead: Double, phase: ScrubHUD.Phase) {
+        if let plan = scrub.placement {
+            relay.send(.placement(placementHUD(scrub, plan: plan, lead: lead, phase: phase)))
+            return
+        }
         // Tabs cannot be listed from outside their app: a tab scrub has steps and ticks but no strip.
         guard let items = scrub.items, !items.isEmpty else { return }
         relay.send(.scrub(ScrubHUD(items: items, selected: scrub.index, lead: lead, phase: phase)))
+    }
+
+    private func placementHUD(_ scrub: Scrub, plan: PlacementPlan, lead: Double, phase: ScrubHUD.Phase) -> PlacementHUD {
+        PlacementHUD(
+            layouts: PlacementHUD.Layout.allCases, selected: scrub.index, lead: lead, phase: phase,
+            targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: plan.failure)
     }
 
     // MARK: Pointer

@@ -92,8 +92,8 @@ final class LevelController: LevelControlling, @unchecked Sendable {
         var muted: Bool
         /// Volume only: the output is a headset, so the headphone limit applies.
         var headphones = false
-        /// The output's name when it is worth saying.
-        var device: String?
+        /// Volume only: where the sound goes, named, always.
+        var device: OutputLabel?
 
         static let unavailable = Reading(target: nil, level: 0, scalar: 0, muted: false)
     }
@@ -262,10 +262,16 @@ final class LevelController: LevelControlling, @unchecked Sendable {
     private func read(_ action: EdgeAction) -> Reading {
         switch action {
         case .volume:
-            guard let output = audio.snapshot(), output.settable else { return .unavailable }
+            guard let output = audio.snapshot() else { return .unavailable }
+            // An output with no software volume (some displays) still says where the sound goes.
+            guard output.settable else {
+                var reading = Reading.unavailable
+                reading.device = OutputLabel(output)
+                return reading
+            }
             return Reading(
                 target: .volume(output.device), level: output.muted ? 0 : output.volume, scalar: output.volume,
-                muted: output.muted, headphones: output.headphones, device: output.builtIn ? nil : output.name)
+                muted: output.muted, headphones: output.headphones, device: OutputLabel(output))
         case .brightness:
             let panel = display.snapshot()
             guard let id = panel.display, panel.settable, let level = panel.level else { return .unavailable }
@@ -298,7 +304,7 @@ final class LevelController: LevelControlling, @unchecked Sendable {
             var state = LevelHUD(
                 action: action, level: reading.level, muted: reading.muted, available: reading.target != nil,
                 phase: .peek)
-            state.device = reading.device
+            state.setOutput(reading.device)
             if action == .brightness, drive.boost != nil {
                 state = brightnessState(level: reading.level, phase: .peek)
             }
@@ -316,7 +322,7 @@ final class LevelController: LevelControlling, @unchecked Sendable {
             var state = LevelHUD(
                 action: action, level: reading.level, muted: reading.muted, available: reading.target != nil,
                 phase: .peek)
-            state.device = reading.device
+            state.setOutput(reading.device)
             if action == .brightness, drive.boost != nil {
                 state = brightnessState(level: reading.level, phase: .peek)
             }
@@ -361,7 +367,7 @@ final class LevelController: LevelControlling, @unchecked Sendable {
             if settings.feedback.haptics, settings.feedback.tickOnStart { effects.append(.haptic(.tick)) }
         }
         var state = LevelHUD(action: action, level: reading.level, muted: reading.muted, available: reading.target != nil)
-        state.device = reading.device
+        state.setOutput(reading.device)
         if action == .brightness, drive.boost != nil { state = brightnessState(level: reading.level) }
         effects.append(.show(state))
         return effects
@@ -395,12 +401,12 @@ final class LevelController: LevelControlling, @unchecked Sendable {
     // MARK: HUD states (lock held)
 
     private func volumeState(
-        level: Double, muted: Bool, device: String?, stretch: Double = 0, cap: Double? = nil, phase: LevelHUD.Phase = .adjusting
+        level: Double, muted: Bool, device: OutputLabel?, stretch: Double = 0, cap: Double? = nil, phase: LevelHUD.Phase = .adjusting
     ) -> LevelHUD {
         var state = LevelHUD(action: .volume, level: level, muted: muted, phase: phase)
         state.stretch = stretch
         state.cap = cap
-        state.device = device
+        state.setOutput(device)
         return state
     }
 
@@ -819,11 +825,28 @@ extension LevelController {
         let cap = HeadphoneLimit.cap(headphones: output.headphones, limitPercent: lock.withLock { settings.feel.headphoneLimit })
         var state = LevelHUD(action: .volume, level: output.volume, muted: muted)
         state.cap = HeadphoneLimit.shown(level: output.volume, cap: cap)
-        state.device = output.builtIn ? nil : output.name
+        state.setOutput(OutputLabel(output))
         perform([
             .stopGlide(target), .prime(target, muted: output.muted),
             .write(target, .volume(level: nil, muted: muted, muteFirst: false)), .show(state), .hide(immediately: false),
         ])
+    }
+
+    /// Makes the output with this UID the default (off the caller's thread), then shows the volume with its name.
+    func switchOutput(toUID uid: String) {
+        audio.makeDefault(uid: uid) { [weak self] switched in
+            if switched { self?.showVolume() } else { Self.log.error("could not switch the sound output") }
+        }
+    }
+
+    /// The volume display for the current output, as after a key press that changed nothing.
+    func showVolume() {
+        guard let output = audio.snapshot() else { return }
+        let cap = HeadphoneLimit.cap(headphones: output.headphones, limitPercent: lock.withLock { settings.feel.headphoneLimit })
+        var state = LevelHUD(action: .volume, level: output.volume, muted: output.muted, available: output.settable)
+        state.cap = HeadphoneLimit.shown(level: output.volume, cap: cap)
+        state.setOutput(OutputLabel(output))
+        perform([.show(state), .hide(immediately: false)])
     }
 
     private func volumeKey(up: Bool, step: Double) -> Bool {
@@ -833,7 +856,7 @@ extension LevelController {
         let next = KeyStep.volume(level: output.volume, muted: output.muted, up: up, step: step, cap: cap)
         var state = LevelHUD(action: .volume, level: next.level, muted: next.muted)
         state.cap = HeadphoneLimit.shown(level: next.level, cap: cap)
-        state.device = output.builtIn ? nil : output.name
+        state.setOutput(OutputLabel(output))
         // A glide still running from a slide would write over the key's level and mute state.
         perform([
             .stopGlide(target), .prime(target, muted: output.muted),
