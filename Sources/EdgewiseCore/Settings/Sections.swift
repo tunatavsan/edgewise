@@ -32,8 +32,9 @@ public struct BottomSettings: Codable, Sendable, Equatable {
 /// What a one-finger slide along the top edge does. The finger first rests in the strip for a moment (a light tick
 /// says it is ready), then slides sideways; a pointer moved along the top moves at once and never triggers it.
 public enum TopMode: String, Codable, Sendable, CaseIterable {
-    /// Puts the window in front in the left half, the whole screen or the right half; the finger chooses along the edge
-    /// and lifting places it. Needs Accessibility.
+    /// Places the window in front: the finger rests, then slides along a strip of layouts (thirds, halves, two
+    /// thirds, fill, center); lifting places it, and the layout a placed window is in becomes Restore. Needs
+    /// Accessibility.
     case windowPlacement
     /// Chooses where the sound goes (the Mac's speakers, AirPods, a display); lifting switches to it.
     case outputDevice

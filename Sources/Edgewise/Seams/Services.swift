@@ -120,7 +120,7 @@ protocol MediaControlling: AnyObject, Sendable {
     /// The plan `placementPlan()` returned last, until the lift uses it.
     var pendingPlacement: PlacementPlan? { get }
     /// Carries out what a scrub chose: activates an app, switches the sound output to `item`, moves `steps` tabs
-    /// (positive: forward) for `.tabs`, or places the window in layout `steps` (0 left half, 1 fill, 2 right half).
+    /// (positive: forward) for `.tabs`, or places the window in slot `steps` of the placement plan's strip (`PlacementPlan.layouts`).
     /// Returns nil on success or a short reason.
     func commitScrub(_ mode: TopMode, item: ScrubHUD.Item?, steps: Int) -> String?
 }
