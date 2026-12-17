@@ -166,9 +166,64 @@ func printText(_ report: Report) {
     if report.recordings.count > 1 { print("all recordings: \(line(report.totals))") }
 }
 
+/// The v1 probe recordings' step names as calibration steps; steps not listed are left out of the analysis.
+let v1Steps: [String: CalibrationStep] = [
+    "left": .leftEdge, "left-strokes": .leftEdge,
+    "right-fast": .rightEdge, "right-slow": .rightEdge, "right-strokes": .rightEdge, "fine": .rightEdge,
+    "typing": .typing,
+    "click": .pointer, "drag": .pointer, "tap": .pointer, "thumb": .pointer, "two-finger": .pointer, "hold": .pointer,
+    "hold-left": .pointer, "hold-right": .pointer, "pointer-edge": .pointer,
+]
+
+func calibrate(_ arguments: [String]) -> Int32 {
+    var path: String?
+    var settingsPath: String?
+    var mapV1 = false
+    var remaining = arguments[...]
+    while let argument = remaining.popFirst() {
+        switch argument {
+        case "--map-v1": mapV1 = true
+        case "--settings": settingsPath = remaining.popFirst()
+        default: path = argument
+        }
+    }
+    guard let path, var recording = try? Recording.read(contentsOf: path) else {
+        print("usage: kenar-lab calibrate <frames.jsonl> [--map-v1] [--settings <settings.json>]")
+        return 2
+    }
+    var settings = Settings()
+    if let settingsPath {
+        guard let data = FileManager.default.contents(atPath: settingsPath) else {
+            print("cannot read \(settingsPath)")
+            return 2
+        }
+        settings = Settings.decode(data)
+    }
+    if mapV1 {
+        recording.frames = recording.frames.map { recorded in
+            var frame = recorded
+            frame.step = v1Steps[recorded.step.split(separator: "#").first.map(String.init) ?? recorded.step]?.rawValue
+                ?? "ignored"
+            return frame
+        }
+    }
+    let start = Date()
+    let result = CalibrationAnalysis.analyze(recording, current: settings)
+    let seconds = Date().timeIntervalSince(start)
+    for row in result.rows {
+        let total = row.isNegative ? "" : " of \(row.total)"
+        print("\(row.title.padding(toLength: 32, withPad: " ", startingAt: 0)) \(row.before)\(total) -> \(row.after)")
+    }
+    for change in result.changes { print("change: \(change.name) \(change.before) -> \(change.after)") }
+    print("improves: \(result.improves)")
+    print(String(format: "analysis took %.3f s", seconds))
+    return 0
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "calibrate" { exit(calibrate(Array(arguments.dropFirst()))) }
 guard arguments.first == "replay" else {
-    print("usage: kenar-lab replay [--json] <frames.jsonl>...")
+    print("usage: kenar-lab replay [--json] <frames.jsonl>... | calibrate <frames.jsonl> [--map-v1]")
     exit(arguments.isEmpty ? 0 : 2)
 }
 let json = arguments.contains("--json")
