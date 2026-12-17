@@ -1,0 +1,120 @@
+import Foundation
+import KenarCore
+import Observation
+import os
+
+// The UI's contract. Windows and the menu bar panel read `AppState` and write `settings`; everything else they want
+// done goes through `AppActions`. The engine fills both. Nothing in the UI talks to the engine or a platform module
+// directly.
+
+/// One recognised gesture or one rejection worth showing ("Tap bottom right · Skip forward", "Ignored: typing").
+struct GestureLogEntry: Sendable, Equatable, Identifiable {
+    let id: UUID
+    var date: Date
+    var title: String
+    var detail: String?
+    var symbol: String
+    var accepted: Bool
+
+    init(date: Date = Date(), title: String, detail: String? = nil, symbol: String, accepted: Bool) {
+        id = UUID()
+        self.date = date
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.accepted = accepted
+    }
+}
+
+/// Whether Kenar can do its work, and what is missing.
+struct EngineHealth: Sendable, Equatable {
+    /// The trackpad in use; nil when none was found.
+    var trackpad: TrackpadInfo?
+    /// MultitouchSupport could be loaded and its touch record checks out.
+    var touchesAvailable = true
+    /// Accessibility is granted (keyboard keys, taking back a tap's click, keyboard-shortcut actions).
+    var accessibility = false
+    /// The now-playing helper runs and reports.
+    var mediaReader = false
+    /// A problem to show in plain words, or nil.
+    var problem: String?
+}
+
+/// Calibration as the UI sees it. Filled in with the calibration feature; the UI shows `idle` until then.
+enum CalibrationPhase: Sendable, Equatable {
+    case idle
+}
+
+/// The latest touches, written about 125 times a second from the touch queue and read by the trackpad drawing once
+/// per display frame. Not observed: a reader pulls it from its display link.
+final class LiveTouches: Sendable {
+    struct Snapshot: Sendable, Equatable {
+        var contacts: [Contact] = []
+        /// The contact that drives a gesture right now, drawn highlighted.
+        var claimedID: Int?
+        /// Frame clock, milliseconds.
+        var time: Double = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: Snapshot())
+
+    func write(_ snapshot: Snapshot) { state.withLock { $0 = snapshot } }
+    func read() -> Snapshot { state.withLock { $0 } }
+}
+
+/// Things the UI asks for. Implemented by the engine; every call comes on the main actor and returns at once.
+@MainActor protocol AppActions: AnyObject {
+    /// Applies `AppState.settings` after the UI changed it (already saved).
+    func settingsChanged()
+    func requestAccessibility()
+    func openAccessibilitySettings()
+    func setLaunchAtLogin(_ on: Bool)
+    /// Plays a haptic so the user can feel the strength setting.
+    func playHaptic(_ haptic: Haptic)
+    /// Shows a sample HUD so the user can see an appearance setting.
+    func previewHUD(_ update: HUDUpdate)
+    /// Re-attaches the trackpad and the event taps, as at launch.
+    func restart()
+    func openMainWindow()
+    func quit()
+}
+
+@MainActor @Observable final class AppState {
+    /// The user's settings. Assigning saves them and tells the engine.
+    var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            save()
+            actions?.settingsChanged()
+        }
+    }
+
+    var health = EngineHealth()
+    var levels = LevelReadout()
+    var nowPlaying: NowPlaying?
+    /// Newest first, at most `recentLimit`.
+    private(set) var recent: [GestureLogEntry] = []
+    var launchAtLogin = false
+    var calibration: CalibrationPhase = .idle
+
+    @ObservationIgnored let live = LiveTouches()
+    @ObservationIgnored weak var actions: AppActions?
+    @ObservationIgnored private let defaults: UserDefaults
+
+    static let recentLimit = 30
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        settings = Settings.load(
+            current: defaults.data(forKey: Settings.storageKey), legacy: defaults.data(forKey: Settings.legacyStorageKey))
+    }
+
+    func log(_ entry: GestureLogEntry) {
+        recent.insert(entry, at: 0)
+        if recent.count > Self.recentLimit { recent.removeLast(recent.count - Self.recentLimit) }
+    }
+
+    private func save() {
+        if let data = settings.encoded() { defaults.set(data, forKey: Settings.storageKey) }
+    }
+}
