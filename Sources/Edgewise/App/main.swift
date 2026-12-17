@@ -3,6 +3,11 @@ import EdgewiseCore
 
 // Each command-line flag runs a tool and exits; none of them checks for a running Edgewise, shows a window, or acts.
 // With no flag Edgewise starts, opens its window, and keeps running in the background once the window is closed.
+// An unknown double-dash option prints the list and exits, so a mistyped tool never starts the app.
+if let problem = CommandLineOptions.check(CommandLine.arguments.dropFirst()) {
+    print(problem)
+    exit(problem.hasPrefix("usage") ? 0 : 2)
+}
 if CommandLine.arguments.contains("--release") { Pointer.runRelease() }
 if CommandLine.arguments.contains("--devices") { Devices.run(); exit(0) }
 if CommandLine.arguments.contains(where: { $0.hasPrefix("--now-playing") }) { MediaProbe.run(); exit(0) }
