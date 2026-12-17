@@ -90,6 +90,18 @@ enum HUDMetrics {
 
     // MARK: Strip (window placement, switcher)
 
+    // Window placement: a little screen with the chosen window lit, its name under it.
+    static let padScreenWidth: CGFloat = 196
+    static let padInset: CGFloat = 16
+    static let padLabelGap: CGFloat = 10
+    static let padBottom: CGFloat = 12
+    static let padRadius: CGFloat = 28
+    static let padScreenRadius: CGFloat = 12
+    static let padWindowRadius: CGFloat = 6
+    /// The lit window keeps this far inside the little screen's edge.
+    static let padGap: CGFloat = 6
+    /// The finger's light.
+    static let padDot: CGFloat = 14
     static let stripHeight: CGFloat = 82
     static let stripRadius: CGFloat = 24
     static let stripPadding: CGFloat = 16

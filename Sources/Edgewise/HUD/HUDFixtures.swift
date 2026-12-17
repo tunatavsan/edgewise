@@ -73,20 +73,20 @@ enum HUDFixtures {
 
     // MARK: Top edge
 
-    /// The strip the engine offers (`PlacementStrip.standard`): thirds, halves and two thirds either side of fill, and
-    /// center. The finger begins on fill.
-    static let strip: [PlacementHUD.Layout] = PlacementStrip.standard.compactMap {
-        PlacementHUD.Layout(rawValue: $0.rawValue)
+    /// The choices the engine offers, in its order (`PlacementPad.Choice`): the middle (fill for a window that does
+    /// not fill the screen), then the halves and the quarters. The finger begins on the middle.
+    static let strip: [PlacementHUD.Layout] = PlacementPad.Choice.allCases.map { choice in
+        choice.layout.flatMap { PlacementHUD.Layout(rawValue: $0.rawValue) } ?? .fill
     }
-    static let stripStart = PlacementStrip.start(of: PlacementStrip.standard)
-    /// The same strip for a window Edgewise put in the left half: that slot puts it back where it was.
-    static let restoreStrip: [PlacementHUD.Layout] = strip.map { $0 == .leftHalf ? .restore : $0 }
+    static let stripStart = 0
+    /// The same choices for a window that already fills the screen: the middle centres it.
+    static let restoreStrip: [PlacementHUD.Layout] = [.center] + strip.dropFirst()
 
     /// Window placement over `visible` (a screen's visible frame): `layouts` along the strip, each target where the
     /// engine's geometry puts a window of an invented size there; restore goes back to an invented earlier frame.
     static func placement(
-        _ layouts: [PlacementHUD.Layout] = strip, selected: Int, lead: Double = 0, phase: ScrubHUD.Phase = .scrubbing,
-        visible: CGRect, failure: String? = nil
+        _ layouts: [PlacementHUD.Layout] = strip, selected: Int, lead: Double = 0, pointer: CGVector = .zero,
+        phase: ScrubHUD.Phase = .scrubbing, visible: CGRect, failure: String? = nil
     ) -> PlacementHUD {
         let targets = layouts.map { layout in
             guard layout != .restore, let window = WindowLayout(rawValue: layout.rawValue) else {
@@ -98,8 +98,9 @@ enum HUDFixtures {
             return PlacementGeometry.target(for: window, in: visible, gap: 8, window: CGSize(width: 900, height: 640))
         }
         return PlacementHUD(
-            layouts: layouts, selected: selected, lead: lead, phase: phase, targets: failure == nil ? targets : [],
-            screen: visible, appName: failure == nil ? "Quillpad" : nil, failure: failure)
+            layouts: layouts, selected: selected, lead: lead, pointer: pointer, phase: phase,
+            targets: failure == nil ? targets : [], screen: visible, appName: failure == nil ? "Quillpad" : nil,
+            failure: failure)
     }
 
     static let outputs = [

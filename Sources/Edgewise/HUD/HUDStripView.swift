@@ -4,9 +4,10 @@ import SwiftUI
 
 // MARK: - Window placement
 
-/// Window placement on the island: one slot per layout the engine offers, each a screen in miniature with the window's
-/// part filled, drawn from where that layout puts the window; the highlight glides under the finger, and the layout's
-/// name (or why nothing can be placed, in amber) is below.
+/// Window placement on the island: a little screen, nearly square, with the window's place in it lit; the finger
+/// picks a place by direction (the sides are halves, the corners quarters, the middle fills or centres), and the lit
+/// window glides straight there, while a small light in the middle follows the finger. The layout's name (or why
+/// nothing can be placed, in amber) is below.
 struct PlacementView: View {
     let frame: PlacementFrame
     let calm: Bool
@@ -14,81 +15,93 @@ struct PlacementView: View {
 
     var body: some View {
         let still = calm || reduceMotion
-        let count = frame.layouts.count
-        let pitch = HUDMetrics.slotPitch
-        let slot = HUDMetrics.slot
-        let row = CGFloat(count) * pitch - (pitch - slot.width)
+        let screen = PlacementFrame.screenSize(aspect: frame.aspect)
         VStack(spacing: 0) {
-            ZStack(alignment: .leading) {
-                SlotHighlight(radius: HUDMetrics.slotRadius)
-                    .frame(width: slot.width, height: slot.height)
-                    .offset(x: pitch * CGFloat(frame.highlight))
-                    .opacity(frame.failed ? 0.35 : 1)
-                HStack(spacing: pitch - slot.width) {
-                    ForEach(0..<count, id: \.self) { index in
-                        let near = 1 - min(abs(frame.highlight - Double(index)), 1)
-                        MiniScreen(
-                            window: index < frame.pictures.count ? frame.pictures[index] : .zero,
-                            aspect: frame.screenAspect, restore: frame.layouts[index] == .restore,
-                            light: frame.failed ? 0 : near, dimmed: frame.failed
-                        )
-                        .frame(width: slot.width, height: slot.height)
-                    }
-                }
-            }
-            .frame(width: row, height: slot.height, alignment: .leading)
-            .padding(.top, HUDMetrics.slotCentre - slot.height / 2)
+            PadScreen(frame: frame)
+                .frame(width: screen.width, height: screen.height)
+                .padding(.top, HUDMetrics.padInset)
             StripLabel(
                 text: frame.label, previous: frame.previousLabel, swap: frame.labelSwap, caution: frame.failed,
                 still: still
             )
-            .frame(width: frame.width - HUDMetrics.stripPadding * 2, height: 18)
-            .padding(.top, HUDMetrics.labelCentre - 9 - (HUDMetrics.slotCentre + slot.height / 2))
+            .frame(width: frame.size.width - HUDMetrics.padInset * 2, height: 18)
+            .padding(.top, HUDMetrics.padLabelGap)
             Spacer(minLength: 0)
         }
-        .frame(width: frame.width, height: HUDMetrics.stripHeight)
+        .frame(width: frame.size.width, height: frame.size.height)
         .foregroundStyle(.white)
     }
 }
 
-/// A screen in miniature, its outline, and the window's part of it filled. The restore slot dims its window and
-/// carries the restore glyph.
-private struct MiniScreen: View {
-    /// The window within the screen, in unit coordinates (y down).
-    let window: CGRect
-    let aspect: CGFloat
-    let restore: Bool
-    /// 0 for a slot away from the finger, 1 under it.
-    let light: Double
-    let dimmed: Bool
+/// The little screen: its edge, faint lines halving it each way (where the halves and quarters meet), the chosen
+/// window lit and glowing, and the finger's light.
+private struct PadScreen: View {
+    let frame: PlacementFrame
 
     var body: some View {
-        let width = HUDMetrics.miniWidth
-        let height = min(max((width / aspect).rounded(), 16), 26)
-        let border: CGFloat = 1.1
-        let gap: CGFloat = 1.6
-        let inner = CGSize(width: width - (border + gap) * 2, height: height - (border + gap) * 2)
-        let part = CGRect(
-            x: border + gap + window.minX * inner.width, y: border + gap + window.minY * inner.height,
-            width: max(window.width * inner.width, 2), height: max(window.height * inner.height, 2))
-        let edge = Ramp.mix(0.42, 0.95, light) * (dimmed ? 0.6 : 1)
-        let fill = Ramp.mix(0.34, 0.92, light) * (dimmed ? 0.6 : 1) * (restore ? 0.45 : 1)
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: HUDMetrics.miniRadius, style: .continuous)
-                .strokeBorder(.white.opacity(edge), lineWidth: border)
-            RoundedRectangle(cornerRadius: 1.8, style: .continuous)
-                .fill(.white.opacity(fill))
-                .frame(width: part.width, height: part.height)
-                .offset(x: part.minX, y: part.minY)
-            if restore {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(.white.opacity(Ramp.mix(0.7, 1, light)))
-                    .shadow(color: .black.opacity(0.45), radius: 1.5)
-                    .frame(width: width, height: height)
+        GeometryReader { proxy in
+            let size = proxy.size
+            let inner = CGRect(origin: .zero, size: size).insetBy(dx: HUDMetrics.padGap, dy: HUDMetrics.padGap)
+            let screenShape = RoundedRectangle(cornerRadius: HUDMetrics.padScreenRadius, style: .continuous)
+            ZStack(alignment: .topLeading) {
+                screenShape.fill(.white.opacity(0.05))
+                screenShape.strokeBorder(.white.opacity(frame.failed ? 0.18 : 0.3), lineWidth: 1)
+                // Where the halves and quarters meet.
+                Path { path in
+                    path.move(to: CGPoint(x: size.width / 2, y: inner.minY + 4))
+                    path.addLine(to: CGPoint(x: size.width / 2, y: inner.maxY - 4))
+                    path.move(to: CGPoint(x: inner.minX + 4, y: size.height / 2))
+                    path.addLine(to: CGPoint(x: inner.maxX - 4, y: size.height / 2))
+                }
+                .stroke(.white.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                if let window = frame.window {
+                    let rect = CGRect(
+                        x: inner.minX + window.minX * inner.width, y: inner.minY + window.minY * inner.height,
+                        width: max(window.width * inner.width, 6), height: max(window.height * inner.height, 6)
+                    ).insetBy(dx: 1.5, dy: 1.5)
+                    let shape = RoundedRectangle(cornerRadius: HUDMetrics.padWindowRadius, style: .continuous)
+                    let lit = LinearGradient(
+                        colors: [.white.opacity(0.95), HUDColor.soundTip.opacity(0.78)], startPoint: .top,
+                        endPoint: .bottom)
+                    // The glow, then the window, then its title bar's line.
+                    shape.fill(HUDColor.soundGlow.opacity(0.55))
+                        .frame(width: rect.width, height: rect.height)
+                        .blur(radius: 10)
+                        .offset(x: rect.minX, y: rect.minY)
+                    shape.fill(lit)
+                        .frame(width: rect.width, height: rect.height)
+                        .opacity(frame.restore ? 0.55 : 0.9)
+                        .offset(x: rect.minX, y: rect.minY)
+                    Capsule()
+                        .fill(.black.opacity(0.16))
+                        .frame(width: max(rect.width - 10, 2), height: 2)
+                        .offset(x: rect.minX + 5, y: rect.minY + 5)
+                    if frame.restore {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.black.opacity(0.55))
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                    }
+                }
+                // The finger's light, from the middle the way it leans.
+                let reach = CGSize(width: inner.width * 0.16, height: inner.height * 0.16)
+                let dot = CGPoint(
+                    x: min(max(size.width / 2 + frame.pointer.dx * reach.width, inner.minX + 6), inner.maxX - 6),
+                    y: min(max(size.height / 2 - frame.pointer.dy * reach.height, inner.minY + 6), inner.maxY - 6))
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [.white, HUDColor.soundTip.opacity(0.5), HUDColor.soundTip.opacity(0)],
+                            center: .center, startRadius: 0, endRadius: HUDMetrics.padDot / 2)
+                    )
+                    .frame(width: HUDMetrics.padDot, height: HUDMetrics.padDot)
+                    .shadow(color: .black.opacity(0.35), radius: 2)
+                    .offset(x: dot.x - HUDMetrics.padDot / 2, y: dot.y - HUDMetrics.padDot / 2)
+                    .opacity(frame.failed ? 0 : 1)
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
-        .frame(width: width, height: height)
     }
 }
 
@@ -141,37 +154,24 @@ extension PlacementHUD.Layout {
 }
 
 extension PlacementFrame {
-    /// Each slot's window within its screen, in unit coordinates (y down): from the engine's targets when it sent one
-    /// per layout, otherwise from the layout itself.
-    static func pictures(of hud: PlacementHUD) -> [CGRect] {
-        let screen = hud.screen ?? hud.targets.reduce(CGRect.null) { $0.union($1) }
-        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
-        return hud.layouts.enumerated().map { index, layout in
-            guard hud.targets.count == hud.layouts.count, !screen.isNull, screen.width > 0, screen.height > 0 else {
-                return layout.unitRect
-            }
-            let target = hud.targets[index]
-            let unit = CGRect(
-                x: (target.minX - screen.minX) / screen.width, y: (screen.maxY - target.maxY) / screen.height,
-                width: target.width / screen.width, height: target.height / screen.height
-            ).intersection(whole)
-            return unit.isNull || unit.isEmpty ? layout.unitRect : unit
-        }
-    }
-
     /// The screen's width over its height, within reason; 1.6 when unknown.
     static func aspect(of hud: PlacementHUD) -> CGFloat {
         guard let screen = hud.screen, screen.height > 0 else { return 1.6 }
         return min(max(screen.width / screen.height, 1.2), 2.4)
     }
 
-    /// The island's width for this strip: its slots, or the longest name it can show, whichever is wider.
-    static func width(of hud: PlacementHUD) -> CGFloat {
-        let pitch = HUDMetrics.slotPitch
-        let slots = CGFloat(hud.layouts.count) * pitch - (pitch - HUDMetrics.slot.width)
-        let names = (hud.layouts.map(\.title) + [hud.failure].compactMap { $0 }).map { HUDType.label.width($0) }
-        let label = (names.max() ?? 0) + 16
-        return (max(slots, label) + HUDMetrics.stripPadding * 2).rounded(.up).clamped(to: HUDMetrics.stripMinWidth...640)
+    /// The little screen's size for a screen of `aspect`: a fixed width, its height from the aspect within reason.
+    static func screenSize(aspect: CGFloat) -> CGSize {
+        let width = HUDMetrics.padScreenWidth
+        return CGSize(width: width, height: min(max((width / aspect).rounded(), 100), 150))
+    }
+
+    /// The island's size around the little screen and the name under it.
+    static func size(aspect: CGFloat) -> CGSize {
+        let screen = screenSize(aspect: aspect)
+        return CGSize(
+            width: screen.width + HUDMetrics.padInset * 2,
+            height: HUDMetrics.padInset + screen.height + HUDMetrics.padLabelGap + 18 + HUDMetrics.padBottom)
     }
 }
 

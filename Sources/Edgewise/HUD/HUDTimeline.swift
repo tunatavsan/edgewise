@@ -181,8 +181,7 @@ struct HUDTimeline {
         case .card:
             return (HUDMetrics.card, HUDMetrics.cardRadius)
         case .placement:
-            let width = placement?.width ?? HUDMetrics.stripMinWidth
-            return (CGSize(width: width, height: HUDMetrics.stripHeight), HUDMetrics.stripRadius)
+            return (placement?.size ?? PlacementFrame.size(aspect: 1.6), HUDMetrics.padRadius)
         case .scrub:
             let width = scrub?.width ?? HUDMetrics.stripMinWidth
             return (CGSize(width: width, height: HUDMetrics.stripHeight), HUDMetrics.stripRadius)
@@ -459,15 +458,20 @@ struct HUDTimeline {
             case .armed, .scrubbing: break
             }
         }
-        var element = placement ?? PlacementElement(hud: hud, index: Double(selected), label: label)
+        let target = hud.targets.indices.contains(selected) ? hud.targets[selected] : nil
+        var element = placement ?? PlacementElement(hud: hud, label: label)
         if fresh { element.outlineFade.follow(1, Motion.glide, at: time, calm: calm, label: "outline in") }
-        let lead = min(max(hud.lead, -1), 1)
-        element.highlight.follow(
-            Double(selected) + lead * HUDMetrics.highlightLean, Motion.glide, at: time, calm: calm,
-            label: "highlight glide")
-        element.outline.follow(
-            Double(selected) + lead * HUDMetrics.outlineLean, Motion.outline, at: time, calm: calm,
-            label: "outline glide")
+        if let target {
+            // The chosen window glides straight to its new place, in the little screen and on the real one; shown
+            // afresh, it starts there.
+            if fresh || !element.placed {
+                element.place(target, at: time)
+            } else {
+                element.glide(to: target, at: time, calm: calm)
+            }
+        }
+        element.pointerX.follow(hud.pointer.dx, Motion.levelFollow, at: time, calm: calm, label: "pointer")
+        element.pointerY.follow(hud.pointer.dy, Motion.levelFollow, at: time, calm: calm, label: "pointer")
         if label != element.label {
             element.previousLabel = element.label
             element.label = label
@@ -559,8 +563,8 @@ struct HUDTimeline {
             if let skip = card.skip { [skip.presence, skip.bump].forEach(check) }
         }
         if let placement {
-            [placement.shown, placement.highlight, placement.outline, placement.outlineFade, placement.labelSwap]
-                .forEach(check)
+            [placement.shown, placement.x, placement.y, placement.width, placement.height, placement.pointerX,
+             placement.pointerY, placement.outlineFade, placement.labelSwap].forEach(check)
         }
         if let scrub { [scrub.shown, scrub.highlight, scrub.pick].forEach(check) }
         for toast in toasts { if let toast { check(toast.shown) } }
@@ -746,28 +750,29 @@ struct HUDTimeline {
 
     private func placementFrame(_ element: PlacementElement, at moment: Double) -> PlacementFrame {
         let hud = element.hud
-        let count = hud.layouts.count
+        let selected = min(max(hud.selected, 0), hud.layouts.count - 1)
         let swap = element.labelSwap.value(at: moment)
+        var window: CGRect?
+        if hud.failure == nil, element.placed, let screen = hud.screen, screen.width > 0, screen.height > 0 {
+            let rect = element.rect(at: moment)
+            window = CGRect(
+                x: (rect.minX - screen.minX) / screen.width, y: (screen.maxY - rect.maxY) / screen.height,
+                width: rect.width / screen.width, height: rect.height / screen.height)
+        }
         return PlacementFrame(
-            presence: presence(element.shown, content: .placement, at: moment), layouts: hud.layouts,
-            pictures: element.pictures, screenAspect: element.aspect, width: element.width,
-            selected: min(max(hud.selected, 0), count - 1),
-            highlight: element.highlight.value(at: moment), label: element.label,
+            presence: presence(element.shown, content: .placement, at: moment), size: element.size,
+            aspect: element.aspect, window: window,
+            pointer: CGVector(dx: element.pointerX.value(at: moment), dy: element.pointerY.value(at: moment)),
+            restore: hud.layouts[selected] == .restore, label: element.label,
             previousLabel: swap < 1 ? element.previousLabel : nil, labelSwap: Ramp.unit(swap),
             failed: hud.failure != nil)
     }
 
-    /// Where the window will land, gliding between targets as the finger leans; nil when nothing can be placed.
+    /// Where the window will land, gliding straight from one target to the next; nil when nothing can be placed.
     private func outlineFrame(_ element: PlacementElement, island: IslandElement, at moment: Double) -> OutlineFrame? {
-        let hud = element.hud
-        let count = hud.layouts.count
-        guard hud.failure == nil, hud.targets.count == count, count > 0 else { return nil }
-        let at = min(max(element.outline.value(at: moment), 0), Double(count - 1))
-        let lower = Int(at.rounded(.down))
-        let upper = min(lower + 1, count - 1)
-        let rect = Ramp.mix(hud.targets[lower], hud.targets[upper], at - Double(lower))
+        guard element.hud.failure == nil, !element.hud.targets.isEmpty, element.placed else { return nil }
         let opacity = Ramp.unit(element.outlineFade.value(at: moment)) * Ramp.unit(island.presence.value(at: moment))
-        return OutlineFrame(rect: rect, opacity: opacity)
+        return OutlineFrame(rect: element.rect(at: moment), opacity: opacity)
     }
 
     private func scrubFrame(_ element: ScrubElement, at moment: Double) -> ScrubFrame {
@@ -884,30 +889,54 @@ private struct SkipElement {
 private struct PlacementElement {
     var hud: PlacementHUD
     var shown = MotionTrack(0)
-    var highlight: MotionTrack
-    /// The outline's place among the targets, in slots.
-    var outline: MotionTrack
+    /// The chosen target, AppKit coordinates: it glides straight from one to the next.
+    var x = MotionTrack(0)
+    var y = MotionTrack(0)
+    var width = MotionTrack(0)
+    var height = MotionTrack(0)
+    /// A target has been placed on the tracks.
+    var placed = false
+    /// The finger from where it rested (`PlacementHUD.pointer`), following it.
+    var pointerX = MotionTrack(0)
+    var pointerY = MotionTrack(0)
     var outlineFade = MotionTrack(0)
     var label: String
     var previousLabel: String?
     var labelSwap = MotionTrack(1)
-    // Measured when the layouts or targets change, not at every frame.
-    var width: CGFloat = HUDMetrics.stripMinWidth
-    var pictures: [CGRect] = []
+    // Measured when the screen changes, not at every frame.
+    var size = PlacementFrame.size(aspect: 1.6)
     var aspect: CGFloat = 1.6
 
-    init(hud: PlacementHUD, index: Double, label: String) {
+    init(hud: PlacementHUD, label: String) {
         self.hud = hud
-        highlight = MotionTrack(index)
-        outline = MotionTrack(index)
         self.label = label
         measure(hud)
     }
 
     mutating func measure(_ hud: PlacementHUD) {
-        width = PlacementFrame.width(of: hud)
-        pictures = PlacementFrame.pictures(of: hud)
         aspect = PlacementFrame.aspect(of: hud)
+        size = PlacementFrame.size(aspect: aspect)
+    }
+
+    mutating func place(_ rect: CGRect, at time: Double) {
+        x.set(rect.minX, at: time)
+        y.set(rect.minY, at: time)
+        width.set(rect.width, at: time)
+        height.set(rect.height, at: time)
+        placed = true
+    }
+
+    mutating func glide(to rect: CGRect, at time: Double, calm: Bool) {
+        x.follow(rect.minX, Motion.outline, at: time, calm: calm, label: "outline glide")
+        y.follow(rect.minY, Motion.outline, at: time, calm: calm, label: "outline glide")
+        width.follow(rect.width, Motion.outline, at: time, calm: calm, label: "outline glide")
+        height.follow(rect.height, Motion.outline, at: time, calm: calm, label: "outline glide")
+    }
+
+    func rect(at moment: Double) -> CGRect {
+        CGRect(
+            x: x.value(at: moment), y: y.value(at: moment), width: max(width.value(at: moment), 0),
+            height: max(height.value(at: moment), 0))
     }
 }
 
@@ -1056,15 +1085,17 @@ struct SongTimes: Equatable {
 
 struct PlacementFrame: Equatable {
     var presence: ContentPresence
-    var layouts: [PlacementHUD.Layout]
-    /// Each slot's window within its screen, in unit coordinates (y down).
-    var pictures: [CGRect]
-    /// The screen's width over its height, for the miniatures.
-    var screenAspect: CGFloat
-    var width: CGFloat
-    var selected: Int
-    /// The highlight's place among the slots, in slots.
-    var highlight: Double
+    /// The island's size for it.
+    var size: CGSize
+    /// The screen's width over its height, for the little screen.
+    var aspect: CGFloat
+    /// Where the chosen layout puts the window, within the screen in unit coordinates (y down), gliding from one to
+    /// the next; nil when nothing can be placed.
+    var window: CGRect?
+    /// The finger from where it rested, as `PlacementHUD.pointer` gives it (x right, y up).
+    var pointer: CGVector
+    /// The chosen layout puts the window back where it was.
+    var restore: Bool
     var label: String
     var previousLabel: String?
     var labelSwap: Double

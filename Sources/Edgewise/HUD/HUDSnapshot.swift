@@ -104,26 +104,28 @@ import SwiftUI
         let nextSong: [Step] = card + [(1.2, .media(MediaHUD(item: fixtures.nextSong, reason: .next, side: 1)))]
         still("card-next-slide", nextSong, at: 1.27)
 
-        // Window placement: the engine's eight slots, the outline on the screen where the window lands.
+        // Window placement: the little screen with the chosen window lit, the finger's light, and the outline on the
+        // screen where the window lands. Each step: time, choice, and the finger (x right, y up, in dead zones).
         let start = fixtures.stripStart
-        func placement(_ path: [(Double, Int, Double)], layouts: [PlacementHUD.Layout] = fixtures.strip) -> [Step] {
+        func placement(
+            _ path: [(Double, Int, CGFloat, CGFloat)], layouts: [PlacementHUD.Layout] = fixtures.strip
+        ) -> [Step] {
             path.enumerated().map { index, step in
                 (
                     step.0,
                     .placement(
                         fixtures.placement(
-                            layouts, selected: step.1, lead: step.2, phase: index == 0 ? .armed : .scrubbing,
-                            visible: visible))
+                            layouts, selected: step.1, pointer: CGVector(dx: step.2, dy: step.3),
+                            phase: index == 0 ? .armed : .scrubbing, visible: visible))
                 )
             }
         }
-        still("placement-fill", placement([(0, start, 0)]), at: 1)
-        still("placement-left-half", placement([(0, start, 0), (0.3, 1, 0)]), at: 1.2)
-        still("placement-leaning", placement([(0, start, 0), (0.3, 1, 0), (0.8, 1, -0.45)]), at: 1.5)
-        still("placement-restore", placement([(0, start, 0), (0.3, 1, 0)], layouts: fixtures.restoreStrip), at: 1.2)
-        still("placement-right-third", placement([(0, start, 0), (0.3, 7, 0)]), at: 1.2)
-        still(
-            "placement-three", placement([(0, 1, 0), (0.3, 0, 0)], layouts: PlacementHUD.Layout.standard), at: 1.2)
+        still("placement-fill", placement([(0, start, 0, 0)]), at: 1)
+        still("placement-left-half", placement([(0, start, 0, 0), (0.3, 1, -1.6, 0.1)]), at: 1.2)
+        still("placement-top-right", placement([(0, start, 0, 0), (0.3, 6, 1.4, 1.3)]), at: 1.2)
+        still("placement-bottom-half", placement([(0, start, 0, 0), (0.3, 4, 0.1, -1.7)]), at: 1.2)
+        still("placement-center", placement([(0, start, 0, 0)], layouts: fixtures.restoreStrip), at: 1)
+        still("placement-bottom-left", placement([(0, start, 0, 0), (0.3, 7, -1.3, -1.3)]), at: 1.2)
         still(
             "placement-failure",
             [
@@ -169,7 +171,7 @@ import SwiftUI
         readme("hud-volume", [(0, .level(fixtures.volume(0.62, output: fixtures.airPods)))], at: 1)
         readme("hud-brightness-boost", xdr, at: 1)
         readme("hud-song-card", skips([10, 20], start: 67), at: 0.8)
-        readme("hud-window-placement", placement([(0, start, 0), (0.3, 1, 0)]), at: 1.2, whole: true)
+        readme("hud-window-placement", placement([(0, start, 0, 0), (0.3, 6, 1.4, 1.3)]), at: 1.2, whole: true)
 
         // Filmstrips of the main motions.
         let ramp: [Step] = stride(from: 0.0, through: 0.42, by: 1.0 / 120).map { time in
@@ -190,9 +192,9 @@ import SwiftUI
             "filmstrip-morph-volume-card")
         save(
             filmstrip(
-                "Window placement: the card morphs into eight slots, the outline glides from fill to the left half",
+                "Window placement: the card morphs into the little screen, the window glides from fill to the left half",
                 curves: [("morph", Motion.islandMorph), ("outline", Motion.outline)],
-                steps: card + placement([(0.6, start, 0), (0.75, 2, 0.3), (0.8, 1, 0)]), start: 0.6,
+                steps: card + placement([(0.6, start, 0, 0), (0.8, 1, -1.6, 0)]), start: 0.6,
                 end: 0.8 + Motion.outline.arrivalTime, crop: CGRect(origin: .zero, size: HUDScreen.sample.size),
                 desk: desk, look: look(.dock)),
             "filmstrip-placement")

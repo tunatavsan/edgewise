@@ -81,25 +81,23 @@ import EdgewiseCore
         }
         steps.append((10.3, outputs(1, 0, .committed)))
 
-        // Window placement: the engine's eight slots, for a window Edgewise had put in the left half, so that slot is
-        // restore. From fill the finger leans left step by step, on to the left third and back to restore, and lifts.
-        // The outline glides over the screen from the whole area to each layout and back to the window's earlier frame.
+        // Window placement: the little screen. The finger rests (the middle would fill), leans right and up to the top
+        // right quarter, swings over to the left half, down to the bottom left quarter, and lifts there; the lit window
+        // and the outline on the screen glide straight from each place to the next.
         if let visible {
-            func placement(_ selected: Int, _ lead: Double, _ phase: ScrubHUD.Phase) -> HUDUpdate {
+            func placement(_ selected: Int, _ x: CGFloat, _ y: CGFloat, _ phase: ScrubHUD.Phase) -> HUDUpdate {
                 .placement(
                     fixtures.placement(
-                        fixtures.restoreStrip, selected: selected, lead: lead, phase: phase, visible: visible))
+                        selected: selected, pointer: CGVector(dx: x, dy: y), phase: phase, visible: visible))
             }
-            let start = fixtures.stripStart
-            steps.append((10.45, placement(start, 0, .armed)))
-            let path: [(Double, Int, Double)] = [
-                (10.75, start, -0.2), (10.81, start, -0.4), (10.87, start - 1, 0.35), (10.93, start - 1, 0.1),
-                (11.05, start - 1, 0), (11.35, start - 1, -0.25), (11.41, start - 2, 0.35), (11.47, start - 2, 0.1),
-                (11.53, start - 2, 0), (11.8, start - 2, -0.3), (11.86, start - 3, 0.3), (11.92, start - 3, 0),
-                (12.1, start - 3, 0.3), (12.16, start - 2, -0.3), (12.22, start - 2, 0),
+            steps.append((10.45, placement(0, 0, 0, .armed)))
+            let path: [(Double, Int, CGFloat, CGFloat)] = [
+                (10.75, 0, 0.4, 0.3), (10.85, 0, 0.8, 0.7), (10.95, 6, 1.2, 1.1), (11.05, 6, 1.5, 1.3),
+                (11.45, 6, 1.0, 0.8), (11.55, 0, 0.2, 0.3), (11.65, 1, -1.1, 0.1), (11.75, 1, -1.6, 0),
+                (12.05, 1, -1.5, -0.6), (12.15, 7, -1.3, -1.2), (12.25, 7, -1.4, -1.4),
             ]
-            for (time, selected, lead) in path { steps.append((time, placement(selected, lead, .scrubbing))) }
-            steps.append((12.5, placement(start - 2, 0, .committed)))
+            for (time, selected, x, y) in path { steps.append((time, placement(selected, x, y, .scrubbing))) }
+            steps.append((12.6, placement(7, -1.4, -1.4, .committed)))
         }
         return steps.sorted { $0.at < $1.at }
     }
