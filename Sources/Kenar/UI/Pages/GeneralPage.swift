@@ -142,7 +142,7 @@ enum AboutInfo {
     }
 
     /// Placeholder until the public repository exists.
-    static let repository = URL(string: "https://github.com/")!
+    static let repository = URL(string: "https://github.com/tunatavsan/kenar")!
     static let licence = URL(string: "https://opensource.org/license/mit")!
 }
 
