@@ -223,11 +223,4 @@ extension GlassLook {
         }
     }
 
-    var explanation: String {
-        switch self {
-        case .dock: "Dark and deeply frosted: what is behind shows only as colour."
-        case .lens: "Dark glass with the system’s own, lighter frost."
-        case .clear: "A lighter tint over the system’s frost."
-        }
-    }
 }

@@ -109,8 +109,8 @@ public struct FeedbackSettings: Codable, Sendable, Equatable {
     public init() {}
 }
 
-/// Where the level HUD appeared on the screen. The edge-mapped HUD puts every part at its own edge and no longer reads
-/// it; it is kept so saved settings still decode.
+/// Where the level HUD appeared on the screen. The HUD now always sits in one place, just above the Dock, and no longer
+/// reads it; it is kept so saved settings still decode.
 public enum HUDPosition: String, Codable, Sendable, CaseIterable {
     /// The middle of the screen.
     case centre
@@ -134,7 +134,7 @@ public struct AppearanceSettings: Codable, Sendable, Equatable {
     public var showHUD = true
     /// Seconds the HUD stays after the finger lifts.
     public var hideDelay: Double = 1.2
-    /// Not used by the edge-mapped HUD (each part has its own edge); kept so saved settings still decode.
+    /// Not used: the HUD always sits just above the Dock. Kept so saved settings still decode.
     public var position: HUDPosition = .bottom
     /// Show the level as soon as a finger rests on an edge, before it slides.
     public var showOnTouch = true
