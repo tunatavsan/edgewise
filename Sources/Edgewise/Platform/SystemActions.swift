@@ -265,6 +265,12 @@ enum SystemActionRoute: Equatable, Sendable {
 
     var pendingPlacement: PlacementPlan? { placer.pendingPlan }
 
+    func commitPlacement(
+        _ index: Int, animate: Bool, finished: @escaping @MainActor @Sendable (String?) -> Void
+    ) -> String? {
+        placer.commit(index: index, animate: animate, finished: finished)
+    }
+
     /// The default output's UID, from the cached list.
     private var currentOutputUID: String? {
         guard let device = levels.audio.snapshot()?.device else { return nil }
@@ -295,7 +301,7 @@ enum SystemActionRoute: Equatable, Sendable {
             return Self.press(keyCode: CGKeyCode(kVK_Tab), flags: flags, times: abs(steps))
         case .windowPlacement:
             guard Permissions.isAccessibilityGranted else { return "Needs Accessibility" }
-            return placer.commit(index: steps)
+            return placer.commit(index: steps, animate: false)
         case .outputDevice:
             guard let item else { return nil }
             // Choosing the output already in use changes nothing. The switch itself runs on the audio queue and the

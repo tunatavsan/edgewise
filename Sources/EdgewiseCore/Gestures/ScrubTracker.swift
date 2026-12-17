@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The top-edge scrub: a finger lands in the top strip, rests, then slides sideways. Tolerances are v1's measured ones
@@ -19,6 +20,10 @@ struct ScrubTracker: Sendable {
     var restBand = 0.5
     /// An armed finger that has not begun this long after arming was only resting.
     var activationWindowMilliseconds = 800.0
+    /// An aiming finger (window placement) that stays in the middle this long after arming was only resting. Longer
+    /// than `activationWindowMilliseconds`: holding still and lifting is a choice of its own (the middle), and the
+    /// HUD is open while the hand decides.
+    var aimWindowMilliseconds = 1500.0
     /// Quiet after typing a landing needs (`GestureThresholds.keyQuietMilliseconds`).
     var keyQuietMilliseconds: Double
     var maximumContactSize: Double
@@ -37,6 +42,15 @@ struct ScrubTracker: Sendable {
         var armedAt = 0.0
         var beganX = 0.0
         var lastMoved = 0.0
+        /// Window placement: where the finger was when it armed, and its last reported travel from there.
+        var restX = 0.0
+        var restY = 0.0
+        var lastAim = (x: 0.0, y: 0.0)
+        /// The aiming finger has left the middle at least once: it is choosing, not resting.
+        var aimedAway = false
+        /// Landed where an edge slide may start (a side band of an edge that is on): window placement waits for the
+        /// finger's first move before it takes it, so a finger resting at the top of an edge can still slide it.
+        var onEdge = false
         var maxSize: Double
         var sinceKey: Double
         /// Landed in a corner square: a tap there is the corner's to report, not a near miss for the scrub.
@@ -106,9 +120,12 @@ struct ScrubTracker: Sendable {
             >= activationMillimetres
     }
 
-    /// Feeds one frame. `edgeClaim` is the contact an edge slide owns; `sliding` is true while one runs.
+    /// Feeds one frame. `edgeClaim` is the contact an edge slide owns; `sliding` is true while one runs. `aims`: the
+    /// top edge places windows, so an armed finger aims in two directions instead of sliding sideways. `edgeBands`:
+    /// the share of the width at the left and right where an edge slide may start (0 for an edge that is off).
     mutating func feed(
-        _ frame: Frame, band: Double, restMilliseconds: Double, cornerMillimetres: Double?, edgeClaim: Int?, sliding: Bool
+        _ frame: Frame, band: Double, restMilliseconds: Double, cornerMillimetres: Double?, edgeClaim: Int?, sliding: Bool,
+        aims: Bool = false, edgeBands: (left: Double, right: Double) = (0, 0)
     )
         -> Result
     {
@@ -128,6 +145,11 @@ struct ScrubTracker: Sendable {
                 case .began:
                     result.events = [.ended]
                     result.verdicts = [verdict(t, time: frame.time, reason: nil)]
+                case .armed where aims:
+                    // A finger resting at the top of an edge, lifted without moving: it chose the middle.
+                    result.events = [.began, .ended]
+                    result.verdicts = [verdict(t, time: frame.time, reason: nil)]
+                    result.began = (t.id, t.down, t.startX)
                 case .armed:
                     result.events = [.cancelled]
                     result.verdicts = [verdict(t, time: frame.time, reason: "lifted")]
@@ -145,9 +167,12 @@ struct ScrubTracker: Sendable {
                 return result
             }
             let others = frame.contacts.contains { $0.id != t.id && (1 - $0.y < restBand || moved($0)) }
+            // An aiming finger may go anywhere on the pad: pointing down is one of its choices.
+            let aiming = aims && t.phase == .began
             let dropped =
-                (t.startY - contact.y) * surface.heightMillimetres > dropMillimetres
-                || (1 - contact.y) * surface.heightMillimetres > leaveMillimetres
+                !aiming
+                && ((t.startY - contact.y) * surface.heightMillimetres > dropMillimetres
+                    || (1 - contact.y) * surface.heightMillimetres > leaveMillimetres)
             // A key during the touch turns it down until it has begun; once it runs it is the owner's to keep.
             let typing = t.phase != .began && frame.keyPressed(since: t.down)
             let stop: String? =
@@ -174,6 +199,28 @@ struct ScrubTracker: Sendable {
                     t.phase = .armed
                     t.armedAt = frame.time
                     result.events = [.armed]
+                    t.restX = contact.x
+                    t.restY = contact.y
+                    if aims && !t.onEdge {
+                        // Window placement begins at once: lifting now chooses the middle, moving chooses a direction.
+                        t.phase = .began
+                        result.events.append(.began)
+                        result.began = (t.id, t.down, t.startX)
+                    }
+                }
+            case .armed where aims:
+                // Rested at the top of an edge: the first move decides. Straight along the edge the edge slide has
+                // claimed it already (it is fed first, and needs less travel); any other move aims.
+                let away = hypot(
+                    (contact.x - t.restX) * surface.widthMillimetres, (contact.y - t.restY) * surface.heightMillimetres)
+                if away >= activationMillimetres {
+                    t.phase = .began
+                    result.events = [.began]
+                    result.began = (t.id, t.down, t.startX)
+                } else if frame.time - t.armedAt > aimWindowMilliseconds {
+                    result.events = [.cancelled]
+                    result.verdicts = [verdict(t, time: frame.time, reason: "late")]
+                    t.phase = .over
                 }
             case .armed:
                 if abs(travel) >= activationMillimetres && rise <= straightness * abs(travel) {
@@ -185,6 +232,20 @@ struct ScrubTracker: Sendable {
                     result.events = [.cancelled]
                     result.verdicts = [verdict(t, time: frame.time, reason: "late")]
                     t.phase = .over
+                }
+            case .began where aims:
+                let aim = (
+                    x: (contact.x - t.restX) * surface.widthMillimetres,
+                    y: (contact.y - t.restY) * surface.heightMillimetres
+                )
+                if PlacementPad.choice(displacement: CGVector(dx: aim.x, dy: aim.y)) != .middle { t.aimedAway = true }
+                if !t.aimedAway && frame.time - t.armedAt > aimWindowMilliseconds {
+                    result.events = [.cancelled]
+                    result.verdicts = [verdict(t, time: frame.time, reason: "late")]
+                    t.phase = .over
+                } else if aim != t.lastAim {
+                    t.lastAim = aim
+                    result.events = [.aimed(x: aim.x, y: aim.y)]
                 }
             case .began:
                 let moved = (contact.x - t.beganX) * surface.widthMillimetres
@@ -207,6 +268,7 @@ struct ScrubTracker: Sendable {
             var t = Track(
                 id: contact.id, down: frame.time, startX: contact.x, startY: contact.y, x: contact.x, y: contact.y,
                 maxSize: contact.size, sinceKey: frame.sinceKeyPress)
+            t.onEdge = contact.x < edgeBands.left || contact.x > 1 - edgeBands.right
             if let size = cornerMillimetres {
                 t.inCorner = (1 - contact.y) * surface.heightMillimetres <= size
                     && min(contact.x, 1 - contact.x) * surface.widthMillimetres <= size

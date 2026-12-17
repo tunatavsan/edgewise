@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import EdgewiseCore
 
@@ -104,6 +105,9 @@ enum SelfTest {
                 case .armed: return ("scrub", "scrub armed")
                 case .began: return ("scrub", "scrub began")
                 case .moved(let millimetres): return ("scrub", String(format: "scrub moved %+.1f mm", millimetres))
+                case .aimed(let x, let y):
+                    let choice = PlacementPad.choice(displacement: CGVector(dx: x, dy: y))
+                    return ("scrub", String(format: "scrub aimed %+.1f, %+.1f mm (%@)", x, y, "\(choice)"))
                 case .ended: return ("scrub", "scrub ended")
                 case .cancelled: return ("scrub", "scrub cancelled")
                 }

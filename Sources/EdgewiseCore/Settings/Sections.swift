@@ -32,9 +32,9 @@ public struct BottomSettings: Codable, Sendable, Equatable {
 /// What a one-finger slide along the top edge does. The finger first rests in the strip for a moment (a light tick
 /// says it is ready), then slides sideways; a pointer moved along the top moves at once and never triggers it.
 public enum TopMode: String, Codable, Sendable, CaseIterable {
-    /// Places the window in front: the finger rests, then slides along a strip of layouts (thirds, halves, two
-    /// thirds, fill, center); lifting places it, and the layout a placed window is in becomes Restore. Needs
-    /// Accessibility.
+    /// Places the window in front: the finger rests, then points like a joystick: left, right, up or down for a
+    /// half, a diagonal for a quarter, staying put for the middle (fill, or back again when the window already fills
+    /// the screen); lifting places it. Needs Accessibility.
     case windowPlacement
     /// Chooses where the sound goes (the Mac's speakers, AirPods, a display); lifting switches to it.
     case outputDevice
@@ -58,6 +58,8 @@ public struct TopSettings: Codable, Sendable, Equatable {
     /// Sideways travel per step (one app or one tab).
     public var stepMillimetres = 12.0
     public static let stepRange = 6.0...25.0
+    /// Window placement glides the window to its new frame instead of jumping (never under Reduce Motion).
+    public var animateWindows = true
 
     public init() {}
 }
@@ -98,7 +100,7 @@ extension BottomSettings {
 }
 
 extension TopSettings {
-    private enum CodingKeys: String, CodingKey { case mode, band, restMilliseconds, stepMillimetres }
+    private enum CodingKeys: String, CodingKey { case mode, band, restMilliseconds, stepMillimetres, animateWindows }
 
     public init(from decoder: Decoder) throws {
         self.init()
@@ -107,6 +109,7 @@ extension TopSettings {
         band = c.number(.band, band, Self.bandRange)
         restMilliseconds = c.number(.restMilliseconds, restMilliseconds, Self.restRange)
         stepMillimetres = c.number(.stepMillimetres, stepMillimetres, Self.stepRange)
+        animateWindows = c.value(.animateWindows, animateWindows)
     }
 }
 

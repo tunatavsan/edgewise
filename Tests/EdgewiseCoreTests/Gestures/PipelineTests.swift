@@ -10,7 +10,9 @@ struct Rig {
     var events: [GestureEvent] = []
     var step = 8.0
 
-    init(_ configuration: GestureConfiguration = GestureConfiguration()) {
+    /// The top edge defaults to a strip (the app switcher): the scrub tests slide sideways. Window placement, the
+    /// app's default, aims instead; `PlacementAimTests` pass it in.
+    init(_ configuration: GestureConfiguration = .strip) {
         pipeline = GesturePipeline(configuration: configuration, surface: .macBookPro14)
     }
 
@@ -54,6 +56,15 @@ func stroke(from: (Double, Double), to: (Double, Double), steps: Int) -> [(Doubl
 }
 
 /// Millimetres on the 14-inch pad as shares of its width and height.
+extension GestureConfiguration {
+    /// The top edge as a strip that slides sideways in steps.
+    static var strip: GestureConfiguration {
+        var configuration = GestureConfiguration()
+        configuration.top.mode = .appSwitcher
+        return configuration
+    }
+}
+
 func wide(_ millimetres: Double) -> Double { millimetres / 124.8 }
 func high(_ millimetres: Double) -> Double { millimetres / 76.8 }
 

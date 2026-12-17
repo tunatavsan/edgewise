@@ -27,6 +27,8 @@ struct ScrubCommit: Sendable {
     var start: Int
     /// The window placement plan, when it had arrived.
     var placement: PlacementPlan?
+    /// Window placement: the choice the finger pointed at when it lifted (`PlacementPad.Choice`).
+    var choice: PlacementPad.Choice = .middle
     var millimetres: Double
     var step: Double
 }
@@ -90,6 +92,9 @@ final class EngineCore: @unchecked Sendable {
         var millimetres = 0.0
         var index = 0
         var moved = false
+        /// Window placement: travel from where the finger rested (millimetres, x right, y up) and what it points at.
+        var aim = CGVector.zero
+        var choice = PlacementPad.Choice.middle
     }
 
     init(
@@ -296,12 +301,22 @@ final class EngineCore: @unchecked Sendable {
             } else {
                 scrub = current
             }
+        case .aimed(let x, let y):
+            guard var current = scrub else { return }
+            current.aim = CGVector(dx: x, dy: y)
+            let choice = PlacementPad.choice(displacement: current.aim, previous: current.choice)
+            if choice != current.choice { haptics.play(.tick) }
+            current.choice = choice
+            current.index = choice.rawValue
+            current.moved = current.moved || choice != .middle
+            scrub = current
+            publish(current, lead: 0, phase: current.moved ? .scrubbing : .armed)
         case .ended:
             guard let current = scrub else { return }
             scrub = nil
             let commit = ScrubCommit(
                 mode: current.mode, items: current.items, start: current.start, placement: current.placement,
-                millimetres: current.millimetres, step: current.step)
+                choice: current.choice, millimetres: current.millimetres, step: current.step)
             onMain { $0.scrubCommitted(commit) }
         case .cancelled:
             // Armed only: nothing was shown, nothing to take down.
@@ -342,9 +357,9 @@ final class EngineCore: @unchecked Sendable {
             return ScrubMath.position(
                 millimetres: scrub.millimetres, step: scrub.step, count: items.count, start: scrub.start)
         case .windowPlacement:
-            guard let plan = scrub.placement else { return nil }
-            return ScrubMath.placementPosition(
-                millimetres: scrub.millimetres, step: scrub.step, count: plan.layouts.count, start: plan.start)
+            // Chosen by direction (`aimed`), not along a strip.
+            guard scrub.placement != nil else { return nil }
+            return (scrub.choice.rawValue, 0)
         case .tabs:
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: nil)
         case .off:
@@ -364,8 +379,9 @@ final class EngineCore: @unchecked Sendable {
 
     private func placementHUD(_ scrub: Scrub, plan: PlacementPlan, lead: Double, phase: ScrubHUD.Phase) -> PlacementHUD {
         PlacementHUD(
-            layouts: plan.layouts, selected: scrub.index, lead: lead, phase: phase,
-            targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: plan.failure)
+            layouts: plan.layouts, selected: scrub.choice.rawValue, lead: 0,
+            pointer: PlacementPad.pointer(displacement: scrub.aim), phase: phase, targets: plan.targets,
+            screen: plan.screen, appName: plan.appName, failure: plan.failure)
     }
 
     // MARK: Pointer

@@ -19,18 +19,26 @@ public enum Corner: String, Sendable, Codable, Equatable, CaseIterable {
     case topLeft, topRight
 }
 
-/// The top-edge slide: a finger rests in the top strip until it is armed, then slides sideways in steps.
+/// The top-edge slide: a finger rests in the top strip until it is armed, then slides sideways in steps. For window
+/// placement (`TopMode.windowPlacement`) it aims instead: it begins as soon as it is armed and reports its travel in
+/// both directions (`aimed`), wherever on the pad it goes, until it lifts.
 public enum ScrubEvent: Sendable, Equatable {
     /// The finger rested in the strip long enough; a sideways slide now scrubs (a light tick tells the user).
     case armed
-    /// The armed finger started sliding sideways. From here the pointer stays still until the scrub ends.
+    /// The armed finger started sliding sideways (window placement: it was armed, in the same frame). From here the
+    /// pointer stays still until the scrub ends.
     case began
     /// Sideways travel since `began`, millimetres, positive to the right. Sent whenever it changes.
     case moved(Double)
-    /// The finger lifted after `began`: commit.
+    /// Window placement only: travel from where the finger rested, millimetres, `x` to the right and `y` up. Sent
+    /// whenever it changes.
+    case aimed(x: Double, y: Double)
+    /// The finger lifted after `began`: commit. For window placement a finger that never moved commits too: it chose
+    /// the middle.
     case ended
     /// Over without committing: the finger dropped away from the top, a second finger or a click came, or it lifted
-    /// while only armed. Always follows `armed` or `began` exactly once.
+    /// while only armed. Always follows `armed` or `began` exactly once. An aiming finger never drops away; it is
+    /// cancelled by a second finger, a click, or by staying in the middle too long.
     case cancelled
 }
 

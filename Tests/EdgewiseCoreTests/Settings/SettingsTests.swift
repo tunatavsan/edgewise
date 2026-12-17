@@ -204,3 +204,22 @@ import Testing
         #expect(!Settings.load(current: nil, legacy: old).enabled)
     }
 }
+
+@Suite struct AnimateWindowsSettingTests {
+    @Test func windowsGlideByDefault() {
+        #expect(TopSettings().animateWindows)
+    }
+
+    @Test func settingsSavedBeforeTheKeyStillGlide() {
+        let old = #"{"top":{"mode":"windowPlacement","band":0.2}}"#
+        let settings = Settings.decode(Data(old.utf8))
+        #expect(settings.top.animateWindows)
+        #expect(settings.top.band == 0.2)
+    }
+
+    @Test func turningItOffIsKept() {
+        var settings = Settings()
+        settings.top.animateWindows = false
+        #expect(Settings.decode(settings.encoded()).top.animateWindows == false)
+    }
+}
