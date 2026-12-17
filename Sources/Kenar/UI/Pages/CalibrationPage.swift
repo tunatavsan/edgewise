@@ -1,23 +1,55 @@
+import KenarCore
 import SwiftUI
 
-/// Calibration. A placeholder until the calibration feature fills this page.
+/// Calibration: fits the gestures to the user's hand. The page follows `AppState.calibration` through its phases:
+/// the plan, a step in progress, the analysis, the result, or what went wrong.
 struct CalibrationPage: View {
     let state: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SettingsPage(title: "Calibration", subtitle: "Tune the edges to your own hand.") {
-            VStack(spacing: Design.Space.m) {
-                IconTile(symbol: "scope", tint: MainPage.calibration.tint, size: 48)
-                Text("Not ready yet").font(Design.Typeface.groupTitle)
-                Text("Calibration will record a few slides, taps and some typing, then suggest settings that fit how you touch the trackpad.")
-                    .font(Design.Typeface.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
+        let phase = state.calibration
+        SettingsPage(title: "Calibration", subtitle: subtitle(phase), maxWidth: 820) {
+            ZStack(alignment: .top) {
+                content(phase)
+                    .id(Kind(phase))
+                    .transition(.opacity)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Design.Space.xxxl)
-            .groupSurface()
+            .animation(Motion.adaptive(.smooth(duration: 0.3), reduceMotion: reduceMotion), value: Kind(phase))
+        }
+    }
+
+    @ViewBuilder private func content(_ phase: CalibrationPhase) -> some View {
+        switch phase {
+        case .idle: CalibrationIntroView(state: state)
+        case .running(let progress): CalibrationRunView(state: state, progress: progress)
+        case .analysing: CalibrationAnalysingView()
+        case .result(let result): CalibrationResultView(state: state, result: result)
+        case .failed(let message): CalibrationFailedView(state: state, message: message)
+        }
+    }
+
+    private func subtitle(_ phase: CalibrationPhase) -> String {
+        switch phase {
+        case .idle, .failed: "Tune the zones to how you touch the trackpad."
+        case .running, .analysing: "Gestures are paused while you calibrate. Nothing changes until you apply the result."
+        case .result(let result):
+            result.improves ? "Nothing changes until you apply it." : "Nothing needs to change."
+        }
+    }
+
+    /// The phase without its payload: what decides which view shows.
+    private enum Kind: Hashable {
+        case idle, running, analysing, result, failed
+
+        init(_ phase: CalibrationPhase) {
+            switch phase {
+            case .idle: self = .idle
+            case .running: self = .running
+            case .analysing: self = .analysing
+            case .result: self = .result
+            case .failed: self = .failed
+            }
         }
     }
 }

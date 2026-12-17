@@ -46,6 +46,16 @@ import SwiftUI
         }
         navigator.zone = .bottom(.middle)
 
+        // Calibration through its phases.
+        navigator.page = .calibration
+        for fixture in UIFixtures.calibrationFixtures(actions: actions) {
+            for look in Look.allCases {
+                save(
+                    window(state: fixture.state, navigator: navigator, primer: fixture.touches, look: look),
+                    "page-calibration-\(fixture.name)-\(look.rawValue)")
+            }
+        }
+
         let troubled = UIFixtures.state(.problem, actions: actions)
         navigator.page = .overview
         save(window(state: troubled, navigator: navigator, primer: [], look: .light), "page-overview-problem-light")
