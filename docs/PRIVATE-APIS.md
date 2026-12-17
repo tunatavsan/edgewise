@@ -137,13 +137,13 @@ Resolved in `Sources/Edgewise/Platform/WindowPlacer.swift`, from `ApplicationSer
 |---|---|
 | `_AXUIElementGetWindow(element, &windowNumber)` | The window number (`CGWindowID`) of the window in front, which names that window for as long as it exists |
 
-Window placement remembers, for each of the last 32 windows it placed, the frame the window had before, so the same
-layout again puts it back. The window number tells those windows apart. Only Accessibility elements are passed in; the
+Window placement remembers, for each of the last 32 windows it placed, the frame the window had before, so holding
+still on a window Edgewise filled puts it back. The window number tells those windows apart. Only Accessibility elements are passed in; the
 answer is a number and is compared, never used to act on a window. `Edgewise --window` says whether it resolves.
 
 **If it changes:** windows are told apart by their Accessibility element instead (process ID plus `CFEqual`, which
 holds for as long as the app keeps the same element for the window). Restore works as before for nearly every app; an
-app that hands out a new element for the same window loses its restore slot, nothing else.
+app that hands out a new element for the same window loses its restore (the middle centres it instead), nothing else.
 
 ## MediaRemote (now playing and media commands)
 

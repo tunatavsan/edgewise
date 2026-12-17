@@ -2,19 +2,21 @@ import AppKit
 import ApplicationServices
 import EdgewiseCore
 import os
+import Synchronization
 
 private let placerLog = Logger(subsystem: "com.tavsan.edgewise", category: "placement")
 
-/// Where the window in front can go, worked out when a placement scrub begins. Rectangles are in AppKit screen
-/// coordinates (origin at the bottom left of the primary display).
+/// Where the window in front can go, worked out when a placement begins. Rectangles are in AppKit screen coordinates
+/// (origin at the bottom left of the primary display).
 struct PlacementPlan: Sendable, Equatable {
-    /// The slots along the strip, left to right. The slot of the layout that placed the window is `restore` while the
-    /// window still sits where that put it. Always the whole strip, so the HUD can show a failure in it.
+    /// The nine choices in `PlacementPad.Choice` order: the middle (fill, restore or center, whichever the middle does
+    /// for this window), then left, right, top and bottom halves, then top left, top right, bottom left and bottom
+    /// right quarters. Always all nine, so the HUD can show a failure in it.
     var layouts: [PlacementHUD.Layout]
-    /// Where each slot puts the window, in the order of `layouts`, on the screen that holds the window; empty when
+    /// Where each choice puts the window, in the order of `layouts`, on the screen that holds the window; empty when
     /// nothing can be placed.
     var targets: [CGRect]
-    /// The slot the finger begins on: fill.
+    /// The choice the finger begins on: the middle (0).
     var start: Int
     /// That screen's visible frame.
     var screen: CGRect?
@@ -22,12 +24,12 @@ struct PlacementPlan: Sendable, Equatable {
     /// Why nothing can be placed.
     var failure: String?
 
-    /// The strip with nothing to place, saying why.
+    /// The nine choices with the middle as fill: what a window that does not fill its screen is offered.
+    static let choices: [PlacementHUD.Layout] = PlacementPad.Choice.allCases.map { .init($0.layout ?? .fill) }
+
+    /// The choices with nothing to place, saying why.
     static func unavailable(_ failure: String, appName: String? = nil) -> PlacementPlan {
-        let strip = PlacementStrip.standard
-        return PlacementPlan(
-            layouts: strip.map(PlacementHUD.Layout.init), targets: [], start: PlacementStrip.start(of: strip),
-            screen: nil, appName: appName, failure: failure)
+        PlacementPlan(layouts: choices, targets: [], start: 0, screen: nil, appName: appName, failure: failure)
     }
 }
 
@@ -128,8 +130,8 @@ struct WindowInspection {
     var screenVisibleFrame: CGRect?
     var primaryFrame: CGRect?
     var margins = TiledWindowMargins()
-    /// The strip for this window: every slot and where it goes.
-    var strip: PlacementStrip.Plan?
+    /// The choices for this window: every one and where it goes, and what the middle does.
+    var pad: PlacementPad.Plan?
     /// What Edgewise remembers of this window's last placement, if anything.
     var remembered: PlacedWindow?
     var failure: String?
@@ -139,26 +141,30 @@ struct WindowInspection {
     var key: WindowKey?
 
     var plan: PlacementPlan {
-        guard let strip else { return .unavailable(failure ?? "No window to place", appName: appName) }
+        guard let pad else { return .unavailable(failure ?? "No window to place", appName: appName) }
         return PlacementPlan(
-            layouts: strip.slots.map(PlacementHUD.Layout.init),
-            targets: failure == nil ? strip.slots.map(\.target) : [], start: strip.start, screen: screenVisibleFrame,
+            layouts: pad.slots.map(PlacementHUD.Layout.init),
+            targets: failure == nil ? pad.slots.map(\.target) : [], start: 0, screen: screenVisibleFrame,
             appName: appName, failure: failure)
     }
 }
 
-/// Finds the window in front and puts it where a scrub chose, through the Accessibility API, and remembers where each
-/// window it placed was before, so the same layout again puts it back.
+/// Finds the window in front and puts it where the finger chose, through the Accessibility API, and remembers where
+/// each window it placed was before, so the middle can put a filled window back.
+///
+/// The window glides to its target on `WindowMover`'s own queue, never on the main thread, so the HUD's display link
+/// keeps its frames. Memory is kept here, on the main actor: it is written when the move starts (with the target, so a
+/// second placement during the glide sees where the window is going) and corrected when the move has finished.
 @MainActor final class WindowPlacer {
     /// An app that does not answer must not hold the main thread for the system's default of six seconds: every
     /// Accessibility call waits at most this long, and a placement stops at the first that times out.
-    private static let messagingTimeout: Float = 0.25
+    nonisolated static let messagingTimeout: Float = 0.25
 
     private struct Pending {
         var window: AXUIElement
         var application: AXUIElement
         var key: WindowKey
-        /// The window's frame when the scrub began, AppKit coordinates.
+        /// The window's frame when the placement began, AppKit coordinates (the target of a glide still running).
         var frame: CGRect
         /// The visible frame of its screen.
         var area: CGRect
@@ -168,15 +174,27 @@ struct WindowInspection {
         var plan: PlacementPlan
     }
 
+    /// A move under way: which window, where it goes, and the move's number (a newer one supersedes it).
+    private struct InFlight {
+        var key: WindowKey
+        var target: CGRect
+        var generation: Int
+    }
+
     private var pending: Pending?
+    private var inFlight: InFlight?
     private var memory = PlacementMemory<WindowKey>(capacity: 32)
+    private let mover = WindowMover()
 
     /// How many windows have a placement to undo.
     var rememberedCount: Int { memory.count }
 
-    /// Looks at the window in front and works out the strip for it, using `memory` for the restore slot. Never moves
+    /// Looks at the window in front and works out the choices for it, using `memory` for the middle's restore.
+    /// `heading` is a window still gliding and where it goes: that window is planned from its target. Never moves
     /// anything.
-    static func inspect(memory: PlacementMemory<WindowKey> = PlacementMemory()) -> WindowInspection {
+    static func inspect(
+        memory: PlacementMemory<WindowKey> = PlacementMemory(), heading: (key: WindowKey, frame: CGRect)? = nil
+    ) -> WindowInspection {
         let granted = Permissions.isAccessibilityGranted
         var report = WindowInspection(accessibilityGranted: granted)
         let app = NSWorkspace.shared.frontmostApplication
@@ -202,7 +220,7 @@ struct WindowInspection {
         }
         report.window = window
         report.application = application
-        // One round trip for everything the strip needs: an app that is slow to answer is asked once, not six times.
+        // One round trip for everything the plan needs: an app that is slow to answer is asked once, not six times.
         let names = [
             kAXRoleAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, "AXFullScreen", kAXPositionAttribute,
             kAXSizeAttribute,
@@ -225,9 +243,13 @@ struct WindowInspection {
             return report
         }
         let axFrame = CGRect(origin: origin, size: size)
-        let frame = PlacementGeometry.appKitRect(fromAccessibility: axFrame, primary: primary)
+        var frame = PlacementGeometry.appKitRect(fromAccessibility: axFrame, primary: primary)
         report.accessibilityFrame = axFrame
         report.appKitFrame = frame
+        if let heading, heading.key == report.key {
+            frame = heading.frame
+            report.appKitFrame = frame
+        }
         let frames = screens.map(\.frame)
         if let index = PlacementGeometry.screenIndex(holding: frame, in: frames) {
             let area = screens[index].visibleFrame
@@ -235,7 +257,7 @@ struct WindowInspection {
             report.screenVisibleFrame = area
             let remembered = report.key.flatMap { memory.recall($0) }
             report.remembered = remembered
-            report.strip = PlacementStrip.plan(
+            report.pad = PlacementPad.plan(
                 area: area, gap: report.margins.gap, window: frame, memory: remembered, screens: frames, screen: index)
         }
         report.failure = failure(of: report, window: window)
@@ -250,7 +272,7 @@ struct WindowInspection {
         if report.role != kAXWindowRole || report.subrole != kAXStandardWindowSubrole {
             return "Can’t place this window"
         }
-        if report.strip == nil { return "No window to place" }
+        if report.pad == nil { return "No window to place" }
         if settable(window, kAXPositionAttribute) == false { return "This window can’t be moved" }
         return nil
     }
@@ -259,21 +281,21 @@ struct WindowInspection {
     /// for the lift.
     func begin() -> PlacementPlan {
         let started = DispatchTime.now().uptimeNanoseconds
-        let report = Self.inspect(memory: memory)
+        let report = Self.inspect(memory: memory, heading: inFlight.map { ($0.key, $0.target) })
         pending = nil
-        if let key = report.key, let strip = report.strip {
-            if strip.forget { memory.forget(key) }
+        if let key = report.key, let pad = report.pad {
+            if pad.forget { memory.forget(key) }
             if let window = report.window, let application = report.application, let frame = report.appKitFrame,
                 let area = report.screenVisibleFrame, report.failure == nil
             {
                 pending = Pending(
-                    window: window, application: application, key: key, frame: frame, area: area, slots: strip.slots,
-                    kept: strip.forget ? nil : report.remembered, plan: report.plan)
+                    window: window, application: application, key: key, frame: frame, area: area, slots: pad.slots,
+                    kept: pad.forget ? nil : report.remembered, plan: report.plan)
             }
         }
         let milliseconds = Self.milliseconds(since: started)
-        let restorable = report.remembered != nil && report.strip?.forget == false
-        let state = (report.failure ?? "ready") + (restorable ? ", can restore" : "")
+        let middle = report.pad.map { ", middle \($0.middle.rawValue)" } ?? ""
+        let state = (report.failure ?? "ready") + middle
         placerLog.info(
             "began in \(milliseconds, format: .fixed(precision: 1), privacy: .public) ms: \(state, privacy: .public)")
         return report.plan
@@ -281,114 +303,67 @@ struct WindowInspection {
 
     var pendingPlan: PlacementPlan? { pending?.plan }
 
-    /// Puts the window kept by `begin()` where slot `index` of its strip says: a layout, or back where it was before
-    /// Edgewise placed it. Returns nil on success or a short reason.
-    func commit(index: Int) -> String? {
+    /// Puts the window kept by `begin()` where choice `index` says (`PlacementPad.Choice` order): a layout, or back
+    /// where it was before Edgewise placed it. `animate`: glide there (never under Reduce Motion). Returns a short
+    /// reason when nothing was started; otherwise nil, and `finished` runs on the main actor once the window is
+    /// there, with nil or a reason. A move superseded by a newer one does not report.
+    func commit(
+        index: Int, animate: Bool, finished: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+    ) -> String? {
         guard let held = pending else { return "No window to place" }
         pending = nil
         guard held.slots.indices.contains(index) else { return "No window to place" }
         guard Permissions.isAccessibilityGranted else { return "Needs Accessibility" }
         guard let primary = NSScreen.screens.first?.frame else { return "No window to place" }
         let slot = held.slots[index]
-        let started = DispatchTime.now().uptimeNanoseconds
-        // A restore goes back to the exact frame it had; a layout keeps a window the app would not resize to the
-        // target inside it.
-        let outcome = Self.place(
-            held.window, application: held.application, at: slot.target, from: held.frame.size,
-            fittingIn: slot.restores ? nil : held.area, primary: primary)
-        if outcome.failure == nil {
+        let name = slot.restores ? "restore" : slot.layout.rawValue
+        // Written now, with the target as the result, so a placement begun during the glide sees where the window is
+        // going; corrected with the frame the window took once it is there.
+        let before = memory.recall(held.key)
+        func record(result: CGRect) {
             if slot.restores {
                 memory.forget(held.key)
             } else if let record = PlacementStrip.remembering(
-                slot.layout, kept: held.kept, before: held.frame, requested: slot.target,
-                result: outcome.frame ?? slot.target)
+                slot.layout, kept: held.kept, before: held.frame, requested: slot.target, result: result)
             {
                 memory.remember(record, for: held.key)
             } else {
                 memory.forget(held.key)
             }
         }
-        let milliseconds = Self.milliseconds(since: started)
-        let name = slot.restores ? "restore" : slot.layout.rawValue
-        let detail = outcome.detail + (outcome.failure.map { "; \($0)" } ?? "")
-        let line = "\(name) in \(String(format: "%.1f", milliseconds)) ms: \(detail)"
-        placerLog.info("\(line, privacy: .public)")
-        return outcome.failure
+        record(result: slot.target)
+        let glides = animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let generation = mover.nextGeneration()
+        inFlight = InFlight(key: held.key, target: slot.target, generation: generation)
+        let job = WindowMover.Job(
+            window: held.window, application: held.application, target: slot.target, previous: held.frame.size,
+            area: slot.restores ? nil : held.area, primary: primary, glides: glides, generation: generation,
+            name: name)
+        let key = held.key
+        mover.run(job) { [weak self] outcome in
+            guard let self else { return }
+            if self.inFlight?.generation == generation { self.inFlight = nil }
+            guard !outcome.superseded else { return }
+            if outcome.failure != nil {
+                // Nothing moved as planned: what was remembered before stands.
+                if let before { self.memory.remember(before, for: key) } else { self.memory.forget(key) }
+            } else {
+                record(result: outcome.frame ?? slot.target)
+            }
+            finished(outcome.failure)
+        }
+        return nil
     }
 
     // MARK: Accessibility
 
-    private struct Outcome {
-        /// The frame the window took, AppKit coordinates; nil when it could not be read back.
-        var frame: CGRect?
-        var failure: String?
-        /// The calls and their results, for the log.
-        var detail: String
-    }
-
-    /// Position, size, then position again: moving first keeps a window from being clamped to the screen it leaves,
-    /// and some apps adjust the position when the size changes. Then the frame is read back: a window the app kept at
-    /// another size (a minimum, size increments, a fixed size) is centred on the target and kept on screen. `previous`
-    /// is its size before.
-    private static func place(
-        _ window: AXUIElement, application: AXUIElement, at target: CGRect, from previous: CGSize,
-        fittingIn area: CGRect?, primary: CGRect
-    ) -> Outcome {
-        // With enhanced user interface on (assistive apps turn it on in browsers and Electron apps), an app animates
-        // every frame change and drops some of them. It is off while the window moves, then back as it was.
-        var value: CFTypeRef?
-        let asked = AXUIElementCopyAttributeValue(application, "AXEnhancedUserInterface" as CFString, &value)
-        if asked == .cannotComplete { return Outcome(failure: notResponding, detail: "enhanced interface timed out") }
-        let enhanced = asked == .success && value.flatMap(bool) == true
-        if enhanced { set(application, "AXEnhancedUserInterface", kCFBooleanFalse) }
-        defer { if enhanced { set(application, "AXEnhancedUserInterface", kCFBooleanTrue) } }
-
-        let rect = PlacementGeometry.accessibilityRect(fromAppKit: target, primary: primary)
-        let calls: [(name: String, call: () -> AXError)] = [
-            ("position", { setPosition(window, rect.origin) }),
-            ("size", { setSize(window, rect.size) }),
-            ("position", { setPosition(window, rect.origin) }),
-        ]
-        var results: [AXError] = []
-        var detail: [String] = []
-        for (name, call) in calls {
-            let result = call()
-            results.append(result)
-            detail.append("\(name) \(result.rawValue)")
-            // Timed out: the app is busy, and every further call would wait as long again.
-            if result == .cannotComplete {
-                return Outcome(failure: notResponding, detail: detail.joined(separator: ", "))
-            }
-        }
-        if results[0] != .success && results[2] != .success {
-            return Outcome(failure: "This window can’t be moved", detail: detail.joined(separator: ", "))
-        }
-        var frame = readFrame(window, primary: primary)
-        // Kept at another size: the app refused the size, or took a size of its own. A window still at its old size
-        // after an accepted change is one that resizes later; moving it now would put it off centre.
-        func differs(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) > 1 || abs(a.height - b.height) > 1 }
-        if let area, let actual = frame, differs(actual.size, target.size),
-            results[1] != .success || differs(actual.size, previous)
-        {
-            let fitted = PlacementGeometry.fitted(actual.size, to: target, in: area)
-            if !PlacementGeometry.matches(fitted, actual, tolerance: 1) {
-                let origin = PlacementGeometry.accessibilityRect(fromAppKit: fitted, primary: primary).origin
-                let moved = setPosition(window, origin)
-                detail.append("kept at \(Int(actual.width)) x \(Int(actual.height)), centred: \(moved.rawValue)")
-                frame = moved == .success ? (readFrame(window, primary: primary) ?? fitted) : actual
-            }
-        }
-        return Outcome(frame: frame, failure: nil, detail: detail.joined(separator: ", "))
-    }
-
-    private static func milliseconds(since start: UInt64) -> Double {
+    nonisolated static func milliseconds(since start: UInt64) -> Double {
         Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
     }
-
-    private static let notResponding = "App isn’t responding"
+    nonisolated static let notResponding = "App isn’t responding"
 
     /// The window's frame, position and size in one round trip, AppKit coordinates.
-    private static func readFrame(_ window: AXUIElement, primary: CGRect) -> CGRect? {
+    nonisolated static func readFrame(_ window: AXUIElement, primary: CGRect) -> CGRect? {
         let read = attributes(window, [kAXPositionAttribute, kAXSizeAttribute])
         guard let origin = read.values[0].flatMap(point), let size = read.values[1].flatMap(size) else { return nil }
         return PlacementGeometry.appKitRect(fromAccessibility: CGRect(origin: origin, size: size), primary: primary)
@@ -410,7 +385,7 @@ struct WindowInspection {
     }
 
     /// Several attributes in one round trip, in the order asked; one the window does not have is nil.
-    private static func attributes(
+    nonisolated static func attributes(
         _ element: AXUIElement, _ names: [String]
     ) -> (values: [CFTypeRef?], timedOut: Bool) {
         var array: CFArray?
@@ -455,41 +430,224 @@ struct WindowInspection {
     }
 
     @discardableResult
-    private static func set(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) -> AXError {
+    nonisolated static func set(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) -> AXError {
         AXUIElementSetAttributeValue(element, name as CFString, value)
     }
 
-    private static func setPosition(_ window: AXUIElement, _ origin: CGPoint) -> AXError {
+    nonisolated static func setPosition(_ window: AXUIElement, _ origin: CGPoint) -> AXError {
         var origin = origin
         guard let value = AXValueCreate(.cgPoint, &origin) else { return .failure }
         return set(window, kAXPositionAttribute, value)
     }
 
-    private static func setSize(_ window: AXUIElement, _ size: CGSize) -> AXError {
+    nonisolated static func setSize(_ window: AXUIElement, _ size: CGSize) -> AXError {
         var size = size
         guard let value = AXValueCreate(.cgSize, &size) else { return .failure }
         return set(window, kAXSizeAttribute, value)
     }
 
-    private static func string(_ value: CFTypeRef) -> String? {
+    nonisolated static func string(_ value: CFTypeRef) -> String? {
         guard CFGetTypeID(value) == CFStringGetTypeID() else { return nil }
         return unsafeDowncast(value, to: CFString.self) as String
     }
 
-    private static func bool(_ value: CFTypeRef) -> Bool? {
+    nonisolated static func bool(_ value: CFTypeRef) -> Bool? {
         guard CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
         return CFBooleanGetValue(unsafeDowncast(value, to: CFBoolean.self))
     }
 
-    private static func point(_ value: CFTypeRef) -> CGPoint? {
+    nonisolated static func point(_ value: CFTypeRef) -> CGPoint? {
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgPoint, &point) ? point : nil
     }
 
-    private static func size(_ value: CFTypeRef) -> CGSize? {
+    nonisolated static func size(_ value: CFTypeRef) -> CGSize? {
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         var size = CGSize.zero
         return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgSize, &size) ? size : nil
+    }
+}
+
+/// Moves windows off the main thread, one at a time, on its own serial queue: a glide of whole-point frames at
+/// `WindowGlide.rate`, then the exact placement. A newer move supersedes the one running: that one stops at its next
+/// step, and the newer one starts from wherever the window is then.
+final class WindowMover: Sendable {
+    struct Job: @unchecked Sendable {
+        var window: AXUIElement
+        var application: AXUIElement
+        /// AppKit coordinates.
+        var target: CGRect
+        /// The window's size before, to tell a window the app kept at its own size from one that resizes later.
+        var previous: CGSize
+        /// The visible frame a window the app would not resize is kept inside; nil for a restore (exact frame).
+        var area: CGRect?
+        var primary: CGRect
+        var glides: Bool
+        var generation: Int
+        /// The choice, for the log.
+        var name: String
+    }
+
+    struct Outcome: Sendable {
+        /// The frame the window took, AppKit coordinates; nil when it could not be read back.
+        var frame: CGRect?
+        var failure: String?
+        /// A newer move took over before this one finished.
+        var superseded = false
+    }
+
+    private let queue = DispatchQueue(label: "edgewise.windows", qos: .userInteractive)
+    private let latest = Mutex(0)
+
+    /// The number of a new move; every move with a lower number stops.
+    func nextGeneration() -> Int {
+        latest.withLock { value in
+            value += 1
+            return value
+        }
+    }
+
+    private func isCurrent(_ generation: Int) -> Bool { latest.withLock { $0 == generation } }
+
+    func run(_ job: Job, finished: @escaping @MainActor @Sendable (Outcome) -> Void) {
+        queue.async { [self] in
+            let outcome = perform(job)
+            DispatchQueue.main.async { MainActor.assumeIsolated { finished(outcome) } }
+        }
+    }
+
+    private func perform(_ job: Job) -> Outcome {
+        guard isCurrent(job.generation) else { return Outcome(superseded: true) }
+        let started = DispatchTime.now().uptimeNanoseconds
+        // With enhanced user interface on (assistive apps turn it on in browsers and Electron apps), an app animates
+        // every frame change and drops some of them. It is off while the window moves, then back as it was.
+        var value: CFTypeRef?
+        let asked = AXUIElementCopyAttributeValue(job.application, "AXEnhancedUserInterface" as CFString, &value)
+        if asked == .cannotComplete {
+            placerLog.info("\(job.name, privacy: .public): enhanced interface timed out")
+            return Outcome(failure: WindowPlacer.notResponding)
+        }
+        let enhanced = asked == .success && value.flatMap(WindowPlacer.bool) == true
+        if enhanced { WindowPlacer.set(job.application, "AXEnhancedUserInterface", kCFBooleanFalse) }
+        defer { if enhanced { WindowPlacer.set(job.application, "AXEnhancedUserInterface", kCFBooleanTrue) } }
+
+        let glide = job.glides ? self.glide(job) : nil
+        if glide?.superseded == true {
+            log(job, started: started, glide: glide, detail: "superseded")
+            return Outcome(superseded: true)
+        }
+        let outcome = Self.place(job)
+        log(job, started: started, glide: glide, detail: outcome.detail + (outcome.failure.map { "; \($0)" } ?? ""))
+        return Outcome(frame: outcome.frame, failure: outcome.failure)
+    }
+
+    private struct GlideReport {
+        var steps = 0
+        var worstMilliseconds = 0.0
+        var fellBack = false
+        var superseded = false
+    }
+
+    /// Every step but the last (the exact placement sets that one), each at its time. Stops early, leaving the jump
+    /// to the end to `place`, when a step fails or is too slow, or when a newer move supersedes this one.
+    private func glide(_ job: Job) -> GlideReport {
+        var report = GlideReport()
+        guard let start = WindowPlacer.readFrame(job.window, primary: job.primary) else {
+            report.fellBack = true
+            return report
+        }
+        let steps = WindowGlide.steps(from: start, to: job.target)
+        let clock = DispatchTime.now().uptimeNanoseconds
+        var last = start
+        for step in steps.dropLast() {
+            guard isCurrent(job.generation) else {
+                report.superseded = true
+                return report
+            }
+            let due = clock + UInt64(step.time * 1_000_000_000)
+            let now = DispatchTime.now().uptimeNanoseconds
+            if due > now { Thread.sleep(forTimeInterval: Double(due - now) / 1_000_000_000) }
+            let stepStarted = DispatchTime.now().uptimeNanoseconds
+            let rect = PlacementGeometry.accessibilityRect(fromAppKit: step.frame, primary: job.primary)
+            let calls: [() -> AXError] =
+                WindowGlide.positionFirst(from: last, to: step.frame)
+                ? [{ WindowPlacer.setPosition(job.window, rect.origin) }, { WindowPlacer.setSize(job.window, rect.size) }]
+                : [{ WindowPlacer.setSize(job.window, rect.size) }, { WindowPlacer.setPosition(job.window, rect.origin) }]
+            let succeeded = calls.allSatisfy { $0() == .success }
+            let milliseconds = WindowPlacer.milliseconds(since: stepStarted)
+            report.steps += 1
+            report.worstMilliseconds = max(report.worstMilliseconds, milliseconds)
+            if !succeeded || milliseconds > WindowGlide.slowStepMilliseconds {
+                report.fellBack = true
+                return report
+            }
+            last = step.frame
+        }
+        return report
+    }
+
+    private func log(_ job: Job, started: UInt64, glide: GlideReport?, detail: String) {
+        let milliseconds = WindowPlacer.milliseconds(since: started)
+        let motion =
+            glide.map {
+                String(
+                    format: "glide %d steps, worst %.1f ms%@", $0.steps, $0.worstMilliseconds,
+                    $0.fellBack ? ", fell back" : "")
+            } ?? "no glide"
+        let line = "\(job.name) in \(String(format: "%.1f", milliseconds)) ms (\(motion)): \(detail)"
+        placerLog.info("\(line, privacy: .public)")
+    }
+
+    private struct Placed {
+        var frame: CGRect?
+        var failure: String?
+        /// The calls and their results, for the log.
+        var detail: String
+    }
+
+    /// Position, size, then position again: moving first keeps a window from being clamped to the screen it leaves,
+    /// and some apps adjust the position when the size changes. Then the frame is read back: a window the app kept at
+    /// another size (a minimum, size increments, a fixed size) is centred on the target and kept on screen.
+    private static func place(_ job: Job) -> Placed {
+        let window = job.window
+        let target = job.target
+        let primary = job.primary
+        let rect = PlacementGeometry.accessibilityRect(fromAppKit: target, primary: primary)
+        let calls: [(name: String, call: () -> AXError)] = [
+            ("position", { WindowPlacer.setPosition(window, rect.origin) }),
+            ("size", { WindowPlacer.setSize(window, rect.size) }),
+            ("position", { WindowPlacer.setPosition(window, rect.origin) }),
+        ]
+        var results: [AXError] = []
+        var detail: [String] = []
+        for (name, call) in calls {
+            let result = call()
+            results.append(result)
+            detail.append("\(name) \(result.rawValue)")
+            // Timed out: the app is busy, and every further call would wait as long again.
+            if result == .cannotComplete {
+                return Placed(failure: WindowPlacer.notResponding, detail: detail.joined(separator: ", "))
+            }
+        }
+        if results[0] != .success && results[2] != .success {
+            return Placed(failure: "This window can’t be moved", detail: detail.joined(separator: ", "))
+        }
+        var frame = WindowPlacer.readFrame(window, primary: primary)
+        // Kept at another size: the app refused the size, or took a size of its own. A window still at its old size
+        // after an accepted change is one that resizes later; moving it now would put it off centre.
+        func differs(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) > 1 || abs(a.height - b.height) > 1 }
+        if let area = job.area, let actual = frame, differs(actual.size, target.size),
+            results[1] != .success || differs(actual.size, job.previous)
+        {
+            let fitted = PlacementGeometry.fitted(actual.size, to: target, in: area)
+            if !PlacementGeometry.matches(fitted, actual, tolerance: 1) {
+                let origin = PlacementGeometry.accessibilityRect(fromAppKit: fitted, primary: primary).origin
+                let moved = WindowPlacer.setPosition(window, origin)
+                detail.append("kept at \(Int(actual.width)) x \(Int(actual.height)), centred: \(moved.rawValue)")
+                frame = moved == .success ? (WindowPlacer.readFrame(window, primary: primary) ?? fitted) : actual
+            }
+        }
+        return Placed(frame: frame, failure: nil, detail: detail.joined(separator: ", "))
     }
 }

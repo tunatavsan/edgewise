@@ -111,11 +111,11 @@ struct ScrubHUD: Sendable, Equatable {
     var phase: Phase
 }
 
-/// The top-edge window placement: the layouts along the edge, the one under the finger, and where the window in front
-/// will go when the finger lifts.
+/// The top-edge window placement: the nine choices, the one the finger points at, and where the window in front will
+/// go when the finger lifts. The finger rests in the top strip, then moves like a joystick from where it rested.
 struct PlacementHUD: Sendable, Equatable {
-    /// Where a slot puts the window. The engine chooses which slots the strip offers and in what order; the HUD draws
-    /// each slot's picture from its target (`targets[i]` within `screen`), so a new layout needs no new drawing.
+    /// Where a choice puts the window. The HUD draws each choice's picture from its target (`targets[i]` within
+    /// `screen`), so a new layout needs no new drawing.
     enum Layout: String, Sendable, Equatable, CaseIterable {
         case leftHalf, fill, rightHalf
         case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
@@ -150,9 +150,11 @@ struct PlacementHUD: Sendable, Equatable {
         }
     }
 
-    /// The layouts in the order they lie along the edge, left to right.
+    /// The nine choices, always in this order (`PlacementPad.Choice`): 0 the middle (`fill`, `restore` or `center`:
+    /// what holding still and lifting does for this window), 1 `leftHalf`, 2 `rightHalf`, 3 `topHalf`,
+    /// 4 `bottomHalf`, 5 `topLeft`, 6 `topRight`, 7 `bottomLeft`, 8 `bottomRight`.
     var layouts: [Layout]
-    /// Index of the layout under the finger.
+    /// Index of the choice the finger points at; 0 (the middle) until it moves out of the dead zone.
     var selected: Int
     /// Fractional progress toward the neighbouring layout (-1...1), so the highlight and the preview lead the finger.
     /// Zero when the layouts are chosen by direction (`pointer`) rather than along a strip.

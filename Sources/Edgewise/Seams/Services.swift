@@ -115,12 +115,20 @@ protocol MediaControlling: AnyObject, Sendable {
     func scrubItems(for mode: TopMode) -> [ScrubHUD.Item]
     /// The index in `items` a scrub starts on: the current sound output; 0 for anything else.
     func scrubStart(for mode: TopMode, items: [ScrubHUD.Item]) -> Int
-    /// A window placement scrub began: reads the window in front and keeps it for the lift.
+    /// A window placement began (the finger rested in the top strip and armed): reads the window in front, works out
+    /// its nine choices and what the middle does for it (fill, restore or center), and keeps it for the lift.
     func placementPlan() -> PlacementPlan
     /// The plan `placementPlan()` returned last, until the lift uses it.
     var pendingPlacement: PlacementPlan? { get }
-    /// Carries out what a scrub chose: activates an app, switches the sound output to `item`, moves `steps` tabs
-    /// (positive: forward) for `.tabs`, or places the window in slot `steps` of the placement plan's strip (`PlacementPlan.layouts`).
-    /// Returns nil on success or a short reason.
+    /// Carries out what a scrub chose: activates an app, switches the sound output to `item`, or moves `steps` tabs
+    /// (positive: forward) for `.tabs`. For `.windowPlacement`, `steps` is the choice (as `commitPlacement`) and the
+    /// window moves without a glide. Returns nil on success or a short reason.
     func commitScrub(_ mode: TopMode, item: ScrubHUD.Item?, steps: Int) -> String?
+    /// Places the window kept by `placementPlan()` as choice `index` of its plan (`PlacementPad.Choice` order: the
+    /// middle, then the halves, then the quarters). `animate`: the window glides there, off the main thread (never
+    /// under Reduce Motion). Returns a short reason when nothing was started; otherwise nil, and `finished` runs on
+    /// the main actor once the window is there, with nil or a reason.
+    func commitPlacement(
+        _ index: Int, animate: Bool, finished: @escaping @MainActor @Sendable (String?) -> Void
+    ) -> String?
 }

@@ -113,7 +113,11 @@ struct PipelineEngine: Sendable {
         } else {
             let result = scrub.feed(
                 live, band: configuration.top.band, restMilliseconds: configuration.top.restMilliseconds,
-                cornerMillimetres: configuration.corners.enabled ? configuration.corners.sizeMillimetres : nil, edgeClaim: claim, sliding: sliding)
+                cornerMillimetres: configuration.corners.enabled ? configuration.corners.sizeMillimetres : nil, edgeClaim: claim, sliding: sliding,
+                aims: configuration.top.mode == .windowPlacement,
+                edgeBands: (
+                    configuration.leftEdge ? thresholds.band : 0, configuration.rightEdge ? thresholds.band : 0
+                ))
             events += result.events.map(GestureEvent.scrub)
             verdicts += result.verdicts
             if let began = result.began {

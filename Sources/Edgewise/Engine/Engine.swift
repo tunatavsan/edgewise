@@ -552,27 +552,44 @@ import os
                 title: "Top edge", detail: failure ?? done, symbol: commit.mode.symbol, accepted: failure == nil))
     }
 
-    /// The finger lifted from a window placement scrub: move the window, then say how it went.
+    /// The finger lifted from a window placement: start the window's move, show the choice as committed while it
+    /// glides, then say how it went. A move that fails once under way is reported when it has.
     private func placementCommitted(_ commit: ScrubCommit) {
         let plan = commit.placement ?? system.pendingPlacement ?? .unavailable("No window to place")
-        let position = ScrubMath.placementPosition(
-            millimetres: commit.millimetres, step: commit.step, count: plan.layouts.count, start: plan.start)
-        let failure = plan.failure ?? system.commitScrub(.windowPlacement, item: nil, steps: position.index)
+        let index = commit.choice.rawValue
+        let name = plan.appName ?? "Window"
+        let layout = plan.layouts.indices.contains(index) ? plan.layouts[index] : .fill
+        let done = layout == .restore ? "\(name) put back" : "\(name) to \(layout.title.lowercased())"
+        let report: @MainActor @Sendable (String?) -> Void = { [weak self] failure in
+            guard let self else { return }
+            self.log(
+                GestureLogEntry(
+                    title: "Top edge", detail: failure ?? done, symbol: TopMode.windowPlacement.symbol,
+                    accepted: failure == nil))
+            Self.log.info("placement: \(failure ?? "done", privacy: .public)")
+        }
+        let failure =
+            plan.failure
+            ?? system.commitPlacement(index, animate: state.settings.top.animateWindows) { [weak self] failure in
+                guard let self else { return }
+                if let failure {
+                    // It failed under way: the HUD showed it committed; say so now.
+                    self.relay.send(
+                        .toast(
+                            ActionToast(
+                                symbol: TopMode.windowPlacement.symbol, title: TopMode.windowPlacement.title,
+                                failure: failure)))
+                    self.haptics.play(.limit)
+                }
+                report(failure)
+            }
         relay.send(
             .placement(
                 PlacementHUD(
-                    layouts: plan.layouts, selected: position.index, lead: 0,
-                    phase: failure == nil ? .committed : .cancelled, targets: plan.targets, screen: plan.screen,
-                    appName: plan.appName, failure: failure)))
+                    layouts: plan.layouts, selected: index, lead: 0, phase: failure == nil ? .committed : .cancelled,
+                    targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: failure)))
         haptics.play(failure == nil ? .confirm : .limit)
-        let name = plan.appName ?? "Window"
-        let layout = plan.layouts.indices.contains(position.index) ? plan.layouts[position.index] : .fill
-        let done = layout == .restore ? "\(name) put back" : "\(name) to \(layout.title.lowercased())"
-        log(
-            GestureLogEntry(
-                title: "Top edge", detail: failure ?? done, symbol: TopMode.windowPlacement.symbol,
-                accepted: failure == nil))
-        Self.log.info("placement: \(failure ?? "done", privacy: .public)")
+        if let failure { report(failure) }
     }
 
     // MARK: Recent gestures and upkeep

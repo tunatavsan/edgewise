@@ -38,7 +38,8 @@ it.
 
 The trackpad fills the centre of the window, as large as the window allows and at most 780 pt wide.
 
-- **Zones.** These are: the left and right edges (sliding controls), the top strip (app or tab switcher), the two top
+- **Zones.** These are: the left and right edges (sliding controls), the top strip (window placement, chosen like a
+  joystick; or the app, output or tab switcher), the two top
   corners (double-tap), and the bottom strip. The edges run down to the strip's top.
 - **One bottom strip, two gestures.** The strip is one place on the glass with two ways to use it, and the drawing
   says so without a word of explanation:

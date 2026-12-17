@@ -19,7 +19,8 @@ public enum ScrubMath {
         return (index, min(max(raw - Double(index - start), -1), 1))
     }
 
-    /// Window placement begins on fill, in the middle of its strip.
+    /// The window placement strip began on fill, in its middle. The engine now chooses placements by direction
+    /// (`PlacementPad`); the strip's math stays for the HUD's previews of a strip.
     public static var placementStart: Int { PlacementStrip.start(of: PlacementStrip.standard) }
 
     /// The farthest window placement slot must be reached within this much sideways travel. The pad is about 125 mm

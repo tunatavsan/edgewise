@@ -148,8 +148,8 @@ private struct ZonePage: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if state.settings.top.mode == .windowPlacement {
                     Text(
-                        "Starts on Fill. A window Edgewise placed shows Restore in that layout’s place: lift there to "
-                            + "put it back as it was.")
+                        "The finger can go anywhere on the pad once it is ready. The window glides to its place; "
+                            + "a filled window Edgewise filled goes back to where it was.")
                         .font(Theme.Typeface.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -251,9 +251,12 @@ private struct ZonePage: View {
                 SliderRow(
                     title: "Rest before sliding", value: $state.settings.top.restMilliseconds,
                     range: TopSettings.restRange, step: 10, format: Format.milliseconds)
-                SliderRow(
-                    title: "Travel per step", value: $state.settings.top.stepMillimetres,
-                    range: TopSettings.stepRange, step: 0.5, format: Format.millimetres)
+                // Window placement is chosen by direction, not in steps.
+                if state.settings.top.mode != .windowPlacement {
+                    SliderRow(
+                        title: "Travel per step", value: $state.settings.top.stepMillimetres,
+                        range: TopSettings.stepRange, step: 0.5, format: Format.millimetres)
+                }
             }
             .disabled(state.settings.top.mode == .off)
         case .corner:

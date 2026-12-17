@@ -1,8 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// The window placement strip along the top edge: which layouts it offers, left to right, where each puts the window
-/// in front, and which slot puts a window Edgewise placed back where it was.
+/// The window placement strip that the top edge offered before it was chosen by direction (`PlacementPad`): which
+/// layouts it offers, left to right, where each puts the window in front, and which slot puts a window Edgewise placed
+/// back where it was. The engine no longer uses the strip; `Slot`, `remembering`, `PlacedWindow` and
+/// `PlacementMemory` serve the directional choice too.
 public enum PlacementStrip {
     /// The strip, read left to right as the finger moves. It begins on fill, in the middle. Moving left gives narrower
     /// windows held to the left edge (two thirds, half, third); moving right, narrower ones held to the right edge.

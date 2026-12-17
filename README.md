@@ -4,8 +4,8 @@
 
 Edgewise is a macOS app that turns the edges of your MacBook's trackpad into
 controls: slide along the right edge for volume and the left edge for brightness (all the way into the XDR panel's extra
-headroom), tap or flick along the bottom edge to control whatever is playing, rest a finger on the top edge and slide
-to switch apps, double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
+headroom), tap or flick along the bottom edge to control whatever is playing, rest a finger on the top edge and point
+it to place the window in front (or slide to switch apps), double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
 haptic and a small dark glass display above the Dock, and every gesture can be bound to something else.
 
 ![The window: a live drawing of the trackpad with every zone; the bottom flick is selected and its inspector is open](docs/images/window-dark.jpg)
@@ -22,7 +22,7 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
 | Bottom strip, middle third | Tap | Play or pause |
 | Bottom strip, right third | Tap | Skip forward (10 s) |
 | Bottom strip, anywhere | Flick sideways | Previous or next track |
-| Top edge | Rest a finger for a moment, then slide sideways | App switcher (or tabs, or off) |
+| Top edge | Rest a finger for a moment, then move it like a joystick, or lift without moving | Window placement: left, right, up or down for that half, a diagonal for a quarter; lifting without moving fills the window, or puts a filled one back (or the app switcher, sound outputs, tabs, or off, which slide sideways) |
 | Top-left corner | Double tap | Mission Control |
 | Top-right corner | Double tap | Mute or unmute |
 
@@ -39,7 +39,7 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
 - **Every trigger is rebindable.** The three taps, the two flicks and the two corners each run an action from a library:
   play or pause, next, previous, skip forward or back, mute, Mission Control, app windows, show desktop, apps, lock
   screen, screenshot, open an app, run a Shortcut, or press a keyboard shortcut. The edges can be set to volume,
-  brightness or off; the top edge to app switcher, tabs or off.
+  brightness or off; the top edge to window placement, app switcher, sound outputs, tabs or off.
 - **One display, above the Dock.** A single island of dark Liquid Glass at the bottom centre, through which the desktop
   still shows, that changes shape for whatever comes next: the volume with the output it plays through, brightness in
   nits (gold past the system's cap), the song with its cover, progress and skip count, window places as a row of small
@@ -101,7 +101,7 @@ Edgewise reads touches and drives haptics with no permission at all. It asks for
 | Taking back the click macOS makes of a bottom-strip tap (tap to click) | The bottom strip's taps and flicks, but with tap to click on, macOS also clicks under the pointer |
 | Actions that press a keyboard shortcut | Every other action in the library |
 | The media-key fallback, for a player that does not take the system's media command | Media commands through the system's media controls |
-| Tab switching on the top edge | App switching on the top edge |
+| Window placement and tab switching on the top edge | App switching on the top edge |
 | | Haptics, the display, calibration |
 
 If you grant it later, Edgewise notices and installs what it was waiting for; no restart. Edgewise needs no other
@@ -144,9 +144,14 @@ shares scale with the pad). They come from the author's recordings and are what 
 | Bottom flick | Takes at most | 550 ms; a second flick within 300 ms is ignored |
 | Top edge | Lands in the top strip | 18 % of the height (about 14 mm) |
 | Top edge | Rest before it arms (a light tick says so) | 200 ms moving less than 1 mm |
-| Top edge | Slide that begins it | 3 mm sideways, vertical at most 0.6 of it; an armed finger that has not begun after 800 ms was only resting |
-| Top edge | One step (one app or one tab) | 12 mm of sideways travel |
-| Top edge | Dropping this far below where it landed calls it off | 12 mm |
+| Top edge, switching | Slide that begins it | 3 mm sideways, vertical at most 0.6 of it; an armed finger that has not begun after 800 ms was only resting |
+| Top edge, switching | One step (one app or one tab) | 12 mm of sideways travel |
+| Top edge, switching | Dropping this far below where it landed calls it off | 12 mm |
+| Top edge, window placement | Begins | as soon as it arms (at the top of a side edge: on its first move that is not an edge slide); from then on the finger is followed anywhere on the pad |
+| Top edge, window placement | The middle (fill, or back again) | within 4 mm of where it rested; back to the middle within 3 mm |
+| Top edge, window placement | Directions | 8 sectors of 45°, kept 8° past a boundary; upward travel counts twice (the strip leaves little room above: 7 mm from its middle), so 2 mm up picks the top half |
+| Top edge, window placement | Resting in the middle calls it off | 1.5 s after it armed, unless it pointed somewhere first |
+| Top edge, window placement | The window's move | glides 0.28 s at 60 steps a second off the main thread (not under Reduce Motion); a step slower than 40 ms jumps to the end |
 | Top edge | A second finger stops the scrub (and an edge slide stops a scrub from starting, and the other way round): any other contact in the top half, or one in the lower half that moves; a thumb resting there does not | 3 mm of movement |
 | Corner | Square zone | 14 mm; tap shaped like a bottom tap |
 | Corner | Second tap within | 350 ms of the first one lifting |

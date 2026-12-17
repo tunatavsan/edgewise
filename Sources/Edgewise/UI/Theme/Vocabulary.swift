@@ -173,8 +173,8 @@ extension TopMode {
     var explanation: String {
         switch self {
         case .windowPlacement:
-            "Rest, then slide to choose a third, half or two thirds on either side, fill or center. Lift to place the "
-                + "window in front; the same layout again puts it back. Needs Accessibility."
+            "Rest, then move like a joystick: left, right, up or down for that half, a diagonal for a quarter. Lift "
+                + "without moving to fill the window, or to shrink a filled one back. Needs Accessibility."
         case .outputDevice: "Rest, then slide to choose where the sound goes. Lift to switch."
         case .appSwitcher: "Steps through your open apps, most recent first. Lift to switch."
         case .tabs: "Steps through the tabs of the app in front. Needs Accessibility."
