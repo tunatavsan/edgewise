@@ -1,15 +1,15 @@
 # Architecture
 
-Kenar is a SwiftPM package (Swift 6.2, strict concurrency, macOS 26+). It has four targets:
+Edgewise is a SwiftPM package (Swift 6.2, strict concurrency, macOS 26+). It has four targets:
 
 | Target | What | Depends on |
 |---|---|---|
-| `KenarCore` | Everything that can be decided without the operating system: gesture recognition, level mapping, settings, the action library, recordings, calibration analysis. Foundation only. All of the tests are here. | none |
-| `Kenar` | The menu bar app: the part that touches macOS. | `KenarCore` |
-| `KenarNowPlaying` | A small C dynamic library that reads and controls what is playing. It is loaded by `/usr/bin/perl`, not by the app. | none |
-| `kenar-lab` | Developer tool: replays recorded touch sessions through the gesture pipeline and scores them. | `KenarCore` |
+| `EdgewiseCore` | Everything that can be decided without the operating system: gesture recognition, level mapping, settings, the action library, recordings, calibration analysis. Foundation only. All of the tests are here. | none |
+| `Edgewise` | The menu bar app: the part that touches macOS. | `EdgewiseCore` |
+| `EdgewiseNowPlaying` | A small C dynamic library that reads and controls what is playing. It is loaded by `/usr/bin/perl`, not by the app. | none |
+| `edgewise-lab` | Developer tool: replays recorded touch sessions through the gesture pipeline and scores them. | `EdgewiseCore` |
 
-The split is the point of the design: a decision that can be made from numbers goes in `KenarCore`, where it is a value
+The split is the point of the design: a decision that can be made from numbers goes in `EdgewiseCore`, where it is a value
 type with tests and can be replayed from a recording; the app target stays thin and only moves bytes between macOS and
 the core.
 
@@ -17,7 +17,7 @@ the core.
 
 ```
 Sources/
-  KenarCore/
+  EdgewiseCore/
     Input/          Contact, Frame, Surface; TouchRecord (the 96-byte MultitouchSupport record)
     Gestures/       GesturePipeline (the contract), PipelineEngine, EdgeRecognizer, TapTracker,
                     BottomSwipe, ScrubTracker
@@ -27,7 +27,7 @@ Sources/
     Media/          NowPlaying, MediaCommand, SkipPlanner
     Calibration/    The calibration contract: steps, session, analysis
     Recording/      Reading and writing frames.jsonl
-  Kenar/
+  Edgewise/
     Seams/          The contracts between the app's modules (protocols and plain data)
     Platform/       Trackpad input, haptics, pointer, event taps, system actions, permissions
     Levels/         Audio output, display brightness, the XDR boost, the level controller
@@ -36,15 +36,15 @@ Sources/
     UI/             Menu bar item and panel, main window and its pages, the trackpad drawing
     Calibration/    The calibration controller
     App/            main.swift and the engine that composes the modules
-  KenarNowPlaying/  KenarNowPlaying.c, run inside perl
-  kenar-lab/        main.swift
-Tests/KenarCoreTests/
+  EdgewiseNowPlaying/  EdgewiseNowPlaying.c, run inside perl
+  edgewise-lab/        main.swift
+Tests/EdgewiseCoreTests/
 scripts/            check.sh (the gate), build.sh (packaging), make-icon.swift
 ```
 
-### KenarCore
+### EdgewiseCore
 
-- **`GesturePipeline`** is the one entry point for gestures. The engine, calibration and `kenar-lab` all feed it
+- **`GesturePipeline`** is the one entry point for gestures. The engine, calibration and `edgewise-lab` all feed it
   `Frame`s and act on the `GestureEvent`s it returns. It is a value type: two copies fed the same frames return the same
   events, which is what lets calibration replay a recording under candidate settings. Inside, `PipelineEngine` owns
   `EdgeRecognizer` (left and right slides), `ScrubTracker` (the top edge), two `TapTracker`s (the bottom strip and the
@@ -63,7 +63,7 @@ scripts/            check.sh (the gate), build.sh (packaging), make-icon.swift
 
 ### The app's modules and their seams
 
-`Kenar/Seams/` holds the contracts. Each module implements a protocol; the engine composes them; nothing in the UI talks
+`Edgewise/Seams/` holds the contracts. Each module implements a protocol; the engine composes them; nothing in the UI talks
 to the engine or to a platform module directly.
 
 | Seam | Implemented by | Contract |
@@ -93,9 +93,9 @@ to the engine or to a platform module directly.
 ### The now-playing helper
 
 Since macOS 15.4 a process that is not signed by Apple gets nothing back when it asks MediaRemote what is playing; sending
-commands is still allowed. An Apple platform binary can still read it. So `KenarNowPlaying.c` is built as a dynamic
+commands is still allowed. An Apple platform binary can still read it. So `EdgewiseNowPlaying.c` is built as a dynamic
 library and `MediaController` starts `/usr/bin/perl` with a few lines of script that load the library with perl's own
-`DynaLoader` and call its entry point `kenar_now_playing_run`. Inside the perl process the library looks up the
+`DynaLoader` and call its entry point `edgewise_now_playing_run`. Inside the perl process the library looks up the
 MediaRemote symbols at run time, subscribes to the now-playing notifications, and talks to the app over the process's
 pipes in lines of flat JSON: reports go out (title, artist, album, duration, elapsed time and its timestamp, rate,
 artwork bytes, an ad flag, the playing app), commands come in (`id`, `command`, optional `position` or `interval`) and
@@ -104,7 +104,7 @@ dies, `MediaController` restarts it with a back-off from 0.5 s to 30 s; while it
 process through MediaRemote, and as a last resort through the keyboard's media keys, which are sent only when something
 would take them. Nothing in this path touches the network: the cover image is the bytes MediaRemote hands over.
 
-`SkipPlanner` (in `KenarCore`, tested) decides what a skip means: seek to `position ± seconds` when the position and
+`SkipPlanner` (in `EdgewiseCore`, tested) decides what a skip means: seek to `position ± seconds` when the position and
 duration are known (the only skip that Chromium and Firefox accept; one second short of the end so the item does not
 end by itself; quick taps build on the target of the seek still on its way), otherwise ask the player to skip by an
 interval, and refuse during an ad.
@@ -121,7 +121,7 @@ flowchart LR
 
     MT -->|decode 96-byte records<br/>check plausibility| TQ[Touch queue<br/>frames ~125 Hz]
     TQ --> EQ[Engine serial queue]
-    EQ --> P[GesturePipeline<br/>KenarCore]
+    EQ --> P[GesturePipeline<br/>EdgewiseCore]
     P -->|GestureEvent| EQ
     P -->|GestureVerdict| LOG[(Log)]
 
@@ -134,7 +134,7 @@ flowchart LR
     LV --> HAP[Haptics<br/>own queue]
     ACT --> MED[MediaController]
     ACT --> SYS[SystemActions<br/>main actor]
-    MED <-->|pipe| HELPER[perl + KenarNowPlaying]
+    MED <-->|pipe| HELPER[perl + EdgewiseNowPlaying]
     HELPER <--> MR
 
     LV -->|HUDUpdate| HUD[HUD<br/>main actor, display link]
@@ -172,11 +172,11 @@ These are the rules the code is written to; a change that breaks one is a bug, w
    right now, never for the main thread. A tap is built only once Accessibility is granted, rebuilt when the permission
    goes and comes back, and re-enabled at once on `tapDisabledByTimeout` and `tapDisabledByUserInput`. The preference
    read behind the tap-to-click setting is IPC, so it runs on a timer, not on the tap thread.
-5. **The pointer is never left frozen.** While a slide runs, Kenar holds the pointer still; the freeze is released when the
+5. **The pointer is never left frozen.** While a slide runs, Edgewise holds the pointer still; the freeze is released when the
    slide ends or is undone, at launch, at exit, on SIGTERM, SIGINT and SIGHUP, on crash signals (on an alternate stack, then
    the signal is re-raised so the crash report still happens), and by a watchdog when touch frames stop arriving for 0.3 s
    while frozen. The signal sources run on the pointer's private queue, never the main one, so a stuck main thread cannot
-   keep the pointer frozen. `Kenar --release` is the manual valve. The CoreGraphics calls apply "the state wanted now" on
+   keep the pointer frozen. `Edgewise --release` is the manual valve. The CoreGraphics calls apply "the state wanted now" on
    one serial queue, so a quick freeze then release can never end up dissociated.
 6. **Fail open.** The calibration shield holds back clicks outside the window only while the main thread has beaten in the
    last second; a stalled main thread or a forgotten `lower()` cannot keep a click from the Mac for more than a second.
@@ -185,7 +185,7 @@ These are the rules the code is written to; a change that breaks one is a bug, w
 8. **The trackpad keeps itself attached**: it watches IOKit for pads arriving and leaving, registers again after wake,
    unlock and a session switch, ignores virtual mirror devices, and looks again every 3 s while there is none.
 
-## Recordings and `kenar-lab`
+## Recordings and `edgewise-lab`
 
 A recording is a `frames.jsonl` file, one JSON object per line:
 
@@ -196,15 +196,15 @@ A recording is a `frames.jsonl` file, one JSON object per line:
   none was seen), `step` (the label, `ramp-volume#2`), `t` (the recorder's clock), `f` and `dev`. The oldest recordings
   carry only `c`, the same contacts as number rows. Lines that cannot be read are counted, not fatal.
 
-`Recording` in `KenarCore` reads and writes this format; `TouchRecord` decodes the records for both the live reader and
+`Recording` in `EdgewiseCore` reads and writes this format; `TouchRecord` decodes the records for both the live reader and
 the replay, so they cannot disagree. Calibration writes its recording, each frame labelled with its step, to
-`~/Library/Application Support/Kenar/Calibration`.
+`~/Library/Application Support/Edgewise/Calibration`.
 
 ```bash
-swift run -c release kenar-lab replay [--json] path/to/frames.jsonl [more.jsonl ...]
+swift run -c release edgewise-lab replay [--json] path/to/frames.jsonl [more.jsonl ...]
 ```
 
-`kenar-lab replay` runs every step of every file through a fresh `GesturePipeline` with the default configuration and
+`edgewise-lab replay` runs every step of every file through a fresh `GesturePipeline` with the default configuration and
 prints, per step: slides caught out of deliberate slides, false starts out of touches that should not start one (taps,
 clicks, drags, typing, two-finger scrolls, thumbs, pointer moves along the edge), bottom taps, bottom flicks, top
 scrubs (and how many only armed), corner double taps. Edge slides are scored touch by touch, each alone through a fresh
@@ -217,7 +217,7 @@ Calibration measures your hand in about two minutes and never makes things worse
 - **Positive steps** ask for a gesture, attempt by attempt: right edge, left edge (6 slides each), bottom taps (3 per
   zone), bottom flicks (3 each way), the top edge (4 scrubs), the corners (2 double taps each). Every lift in such a step
   is a sample, recognised or not. **Negative steps** ask for ordinary use (the pointer for 20 s, typing for 25 s) and count
-  what Kenar would have done by mistake. A step whose gestures are all off is left out.
+  what Edgewise would have done by mistake. A step whose gestures are all off is left out.
 - While it runs, no gesture reaches an action, the HUD or the levels: the music does not stop and the volume does not
   change. Only the drawing and the haptics answer.
 - **Scoring.** `CalibrationAnalysis.analyze` derives candidate settings from the samples, then replays the whole recording
@@ -229,15 +229,15 @@ Calibration measures your hand in about two minutes and never makes things worse
   above the current settings; otherwise the result shows the numbers and no Apply button. The result lists each kind of
   attempt before and after, and each changed setting in millimetres, old to new.
 - The analysis is pure and deterministic, so the same recording gives the same proposal, and a recording can be replayed
-  with `kenar-lab` afterwards.
+  with `edgewise-lab` afterwards.
 
 ## Build and gate
 
 - `scripts/check.sh`: `swift build -Xswiftc -warnings-as-errors`, then `swift test -Xswiftc -warnings-as-errors`. This is the
   gate; CI runs the same two commands on `macos-26`.
-- `scripts/build.sh [--install]`: release build of `Kenar` and `KenarNowPlaying`; assembles `dist/Kenar.app` with the
+- `scripts/build.sh [--install]`: release build of `Edgewise` and `EdgewiseNowPlaying`; assembles `dist/Edgewise.app` with the
   helper in `Contents/Frameworks`; signs the helper first and then the app (hardened runtime, entitlements); with
-  `--install` quits a running Kenar, frees the pointer with `--release`, replaces `~/Applications/Kenar.app`, registers
+  `--install` quits a running Edgewise, frees the pointer with `--release`, replaces `~/Applications/Edgewise.app`, registers
   it with Launch Services and opens it.
 - The app also has read-only command-line modes, useful when something looks wrong: `--release`, `--devices`,
   `--levels` (reads volume and brightness without changing them), `--now-playing[=seconds]` (reads what plays),

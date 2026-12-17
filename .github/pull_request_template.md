@@ -6,7 +6,7 @@
 
 - [ ] `scripts/check.sh` passes with zero warnings
 - [ ] New behaviour has a test (watched failing first); a changed threshold has a test that catches it being moved
-- [ ] **Gesture change:** `kenar-lab replay` numbers before and after are below
+- [ ] **Gesture change:** `edgewise-lab replay` numbers before and after are below
 - [ ] Nothing waits on the main thread, and nothing the touch or engine queue runs waits on it (see the threading rules in `docs/ARCHITECTURE.md`)
 - [ ] A new private interface is listed in `docs/PRIVATE-APIS.md` with its degradation
 - [ ] No personal data in code, fixtures, screenshots or the description

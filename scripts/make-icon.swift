@@ -132,7 +132,7 @@ func draw(_ pixels: Int) -> NSBitmapImageRep {
 }
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Kenar-\(UUID().uuidString).iconset")
+let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Edgewise-\(UUID().uuidString).iconset")
 try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 for base in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {

@@ -3,9 +3,12 @@
 All notable changes are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+
+The app was called Kenar (Turkish for *edge*) until 2.0.
+
 ## 2.0.0 — unreleased
 
-Kenar 2 is a rebuild. The gesture recognisers keep the thresholds measured for 1.x (they were taken from real recordings
+Edgewise 2 is a rebuild. The gesture recognisers keep the thresholds measured for 1.x (they were taken from real recordings
 and replay with the same results), but the architecture, the interface and the media path are new.
 
 ### Added
@@ -28,10 +31,10 @@ and replay with the same results), but the architecture, the interface and the m
   and a toast; drawn on a display link at up to 120 Hz; follows Reduce Motion and Reduce Transparency; three glass looks.
 - **New calibration**: guided steps for every gesture plus ordinary pointer use and typing, an answer after every attempt,
   and a result in numbers. The proposal is scored on the whole recording (hits − 3 × false triggers) and is offered only
-  if it beats the current settings. Recordings are saved so `kenar-lab` can replay them.
+  if it beats the current settings. Recordings are saved so `edgewise-lab` can replay them.
 - **Settings v2**: one JSON value, decoded tolerantly (a missing key keeps its default, a number out of range is clamped).
   Settings from 1.x are migrated on first launch.
-- **`kenar-lab`**, a replay tool: runs recorded sessions through the gesture pipeline and reports slides caught, false
+- **`edgewise-lab`**, a replay tool: runs recorded sessions through the gesture pipeline and reports slides caught, false
   starts, taps, flicks, scrubs and corner double taps per step.
 - **Command-line helpers**: `--release`, `--devices`, `--levels`, `--now-playing`, `--diagnose`, `--selftest`,
   `--snapshot-ui`, `--snapshot-hud`.
@@ -41,8 +44,8 @@ and replay with the same results), but the architecture, the interface and the m
 
 ### Changed
 
-- **Gesture recognition moved into `KenarCore`** as one pipeline (value type, Foundation only, fully tested) that the app,
-  calibration and `kenar-lab` all use. One touch makes at most one gesture, and every near miss leaves a verdict with its
+- **Gesture recognition moved into `EdgewiseCore`** as one pipeline (value type, Foundation only, fully tested) that the app,
+  calibration and `edgewise-lab` all use. One touch makes at most one gesture, and every near miss leaves a verdict with its
   reason.
 - **Event taps run on their own threads** and never wait for the main thread; they are built when Accessibility is
   granted and rebuilt if it is lost, and re-enabled at once when macOS disables them.
@@ -61,7 +64,7 @@ and replay with the same results), but the architecture, the interface and the m
 - **The network request for cover art.** 1.x asked `open.spotify.com` for a track's cover image; 2.0 uses the artwork the
   system already hands over, and makes no network connections at all.
 - **Spotify-specific handling**, including the Apple-event permission it needed.
-- The 1.x `--replay` and `--snapshot` flags; use `kenar-lab replay` and `--snapshot-ui` / `--snapshot-hud`.
+- The 1.x `--replay` and `--snapshot` flags; use `edgewise-lab replay` and `--snapshot-ui` / `--snapshot-hud`.
 
 ## 1.x
 

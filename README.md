@@ -1,6 +1,6 @@
-# Kenar
+# Edgewise
 
-*Kenar* is Turkish for *edge*. Kenar is a menu bar app for macOS that turns the edges of your MacBook's trackpad into
+Edgewise is a macOS app that turns the edges of your MacBook's trackpad into
 controls: slide along the right edge for volume and the left edge for brightness (all the way into the XDR panel's extra
 headroom), tap or flick along the bottom edge to control whatever is playing, rest a finger on the top edge and slide
 to switch apps, double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
@@ -25,7 +25,7 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 | Top-right corner | Double tap | Mute or unmute |
 
 - **Media for whatever plays.** The bottom strip works for Music, Spotify, podcasts, video players and browser tabs
-  alike: Kenar talks to the system's now-playing service, not to one app. The skip length is 5, 10, 15 or 30 seconds.
+  alike: Edgewise talks to the system's now-playing service, not to one app. The skip length is 5, 10, 15 or 30 seconds.
   Quick taps add up; the song card shows the running total. When nothing plays, or an ad is on, the card says so
   instead of guessing.
 - **Brightness boost.** On a MacBook Pro's Liquid Retina XDR display the top of the normal brightness range is an elastic
@@ -45,7 +45,7 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 - **Haptics.** Ticks on the trackpad for steps, stops, ends, a finger arming the top edge and every action carried out.
   Three strengths.
 - **Calibration.** About two minutes of guided gestures and ordinary use (slides, taps, flicks, double taps, pointer,
-  typing) tune the thresholds to your hand. Kenar replays the recording under your current settings and under the
+  typing) tune the thresholds to your hand. Edgewise replays the recording under your current settings and under the
   proposal, shows you the numbers, and offers the proposal only if it scores better.
 - **Menu bar panel and main window.** A live drawing of the trackpad with the fingers on it, every zone clickable, and
   settings for edges, media, feedback and general options.
@@ -60,12 +60,12 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 
 ![App switcher strip](docs/images/hud-app-switcher.png)
 
-The pictures are rendered off screen with invented data (`Kenar --snapshot-ui=<folder>` and `--snapshot-hud=<folder>`).
+The pictures are rendered off screen with invented data (`Edgewise --snapshot-ui=<folder>` and `--snapshot-hud=<folder>`).
 
 ## Requirements
 
 - macOS 26 or later, Apple silicon, Xcode 26 command line tools (Swift 6.2) to build.
-- A Force Touch trackpad. The built-in trackpads of recent MacBooks are what Kenar is developed and tested on; the Magic
+- A Force Touch trackpad. The built-in trackpads of recent MacBooks are what Edgewise is developed and tested on; the Magic
   Trackpad is untested.
 - The brightness boost needs a built-in XDR panel (MacBook Pro 14-inch or 16-inch). Elsewhere brightness is shown in
   percent and the slide stops at the top of the normal range.
@@ -73,41 +73,41 @@ The pictures are rendered off screen with invented data (`Kenar --snapshot-ui=<f
 ## Install from source
 
 ```bash
-git clone https://github.com/tunatavsan/kenar.git
-cd kenar
-scripts/build.sh --install      # builds dist/Kenar.app, installs it to ~/Applications and opens it
+git clone https://github.com/tunatavsan/edgewise.git
+cd edgewise
+scripts/build.sh --install      # builds dist/Edgewise.app, installs it to ~/Applications and opens it
 ```
 
-`scripts/build.sh` alone leaves `dist/Kenar.app` without installing it. It signs with your Apple Development or
+`scripts/build.sh` alone leaves `dist/Edgewise.app` without installing it. It signs with your Apple Development or
 Developer ID identity if you have one, else ad hoc. A stable identity keeps the Accessibility permission across
-rebuilds; an ad-hoc build loses it on every rebuild. `KENAR_SIGN_IDENTITY=-` forces an ad-hoc signature (use it for a
+rebuilds; an ad-hoc build loses it on every rebuild. `EDGEWISE_SIGN_IDENTITY=-` forces an ad-hoc signature (use it for a
 build you hand to someone else: a development certificate carries your name and team ID).
 
-Kenar has no icon in the Dock. Look for it in the menu bar; open the main window from its panel.
+Edgewise has no icon in the Dock. Look for it in the menu bar; open the main window from its panel.
 
 ### First run and permissions
 
-Kenar reads touches and drives haptics with no permission at all. It asks for **Accessibility** once, and works without it:
+Edgewise reads touches and drives haptics with no permission at all. It asks for **Accessibility** once, and works without it:
 
 | Needs Accessibility | Works without it |
 |---|---|
-| The keyboard's volume and brightness keys handled by Kenar (with its own display) | Slides on the left and right edges |
+| The keyboard's volume and brightness keys handled by Edgewise (with its own display) | Slides on the left and right edges |
 | Taking back the click macOS makes of a bottom-strip tap (tap to click) | The bottom strip's taps and flicks, but with tap to click on, macOS also clicks under the pointer |
 | Actions that press a keyboard shortcut | Every other action in the library |
 | Tab switching on the top edge | App switching on the top edge |
 | | Haptics, the display, calibration |
 
-If you grant it later, Kenar notices and installs what it was waiting for; no restart. Kenar needs no other
+If you grant it later, Edgewise notices and installs what it was waiting for; no restart. Edgewise needs no other
 permission.
 
 ## Uninstall
 
-Quit Kenar from its menu (turn off "Open at login" in General first if you turned it on), then:
+Quit Edgewise from its menu (turn off "Open at login" in General first if you turned it on), then:
 
 ```bash
-rm -rf ~/Applications/Kenar.app ~/Library/Logs/Kenar "$HOME/Library/Application Support/Kenar"
-defaults delete com.tavsan.kenar
-tccutil reset Accessibility com.tavsan.kenar
+rm -rf ~/Applications/Edgewise.app ~/Library/Logs/Edgewise "$HOME/Library/Application Support/Edgewise"
+defaults delete com.tavsan.edgewise
+tccutil reset Accessibility com.tavsan.edgewise
 ```
 
 ## How gestures are told apart
@@ -147,46 +147,46 @@ shares scale with the pad). They come from the author's recordings and are what 
 In the author's recordings these defaults caught 39 of 42 deliberate edge slides while one of 77 taps, clicks, drags,
 typing palms, resting thumbs and two-finger scrolls started a slide, and the bottom, top and corner gestures fired on
 none of the recorded non-gestures except two clicking taps that landed in the bottom strip. The recordings are personal
-and are not in the repository; `kenar-lab replay` repeats the check on yours.
+and are not in the repository; `edgewise-lab replay` repeats the check on yours.
 
 ## Troubleshooting
 
 All of these run the app's own binary:
 
 ```bash
-KENAR=~/Applications/Kenar.app/Contents/MacOS/Kenar
-$KENAR --release                    # frees a pointer a previous run left stuck
-$KENAR --devices                    # which trackpads, displays, outputs and private symbols Kenar can see; changes nothing
-$KENAR --diagnose                   # why your recent touches did or did not become gestures
-$KENAR --selftest --seconds=10      # starts headless for 10 seconds and reports what it found
-/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.tavsan.kenar" OR subsystem == "Kenar"'
+EDGEWISE=~/Applications/Edgewise.app/Contents/MacOS/Edgewise
+$EDGEWISE --release                    # frees a pointer a previous run left stuck
+$EDGEWISE --devices                    # which trackpads, displays, outputs and private symbols Edgewise can see; changes nothing
+$EDGEWISE --diagnose                   # why your recent touches did or did not become gestures
+$EDGEWISE --selftest --seconds=10      # starts headless for 10 seconds and reports what it found
+/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.tavsan.edgewise" OR subsystem == "Edgewise"'
 ```
 
 - **A gesture did not fire, or one fired by itself:** `--diagnose` names the reason for each recent touch ("typing",
   "palm", "short", "slow"); run a calibration from the main window.
 - **A tap clicks what is under the pointer:** that needs Accessibility (see above).
 - **No haptics:** `--devices` says whether the actuator can be created for the built-in trackpad.
-- **Nothing happens after a macOS update:** `--devices` lists each private symbol Kenar looks up and whether it resolved,
+- **Nothing happens after a macOS update:** `--devices` lists each private symbol Edgewise looks up and whether it resolved,
   and the main window's Overview page shows a plain-words problem if the touch records no longer look as expected. See
   [docs/PRIVATE-APIS.md](docs/PRIVATE-APIS.md).
 
 ## Privacy
 
-Kenar makes no network connections of its own and has no account, analytics or updater. The now-playing information
-(title, artist, position, cover image) comes from the operating system on your Mac and is only drawn on screen. Kenar
+Edgewise makes no network connections of its own and has no account, analytics or updater. The now-playing information
+(title, artist, position, cover image) comes from the operating system on your Mac and is only drawn on screen. Edgewise
 never reads what you type, only how long ago a key was pressed.
 
 On disk, and only on your Mac:
 
-- Settings: one JSON value in the preferences of `com.tavsan.kenar`.
-- `~/Library/Logs/Kenar`: a log of recent touch decisions: positions, sizes and timings, never content.
-- `~/Library/Application Support/Kenar/Calibration`: the recording of each calibration you run, in the format
-  `kenar-lab` replays. Delete them at will.
+- Settings: one JSON value in the preferences of `com.tavsan.edgewise`.
+- `~/Library/Logs/Edgewise`: a log of recent touch decisions: positions, sizes and timings, never content.
+- `~/Library/Application Support/Edgewise/Calibration`: the recording of each calibration you run, in the format
+  `edgewise-lab` replays. Delete them at will.
 
 ## Private APIs
 
-Kenar reads the trackpad, drives its haptic engine, sets the brightness and reads what plays through private macOS
-interfaces, as most trackpad tools do. A macOS update can change them. What is used, why, and how Kenar degrades when one
+Edgewise reads the trackpad, drives its haptic engine, sets the brightness and reads what plays through private macOS
+interfaces, as most trackpad tools do. A macOS update can change them. What is used, why, and how Edgewise degrades when one
 goes missing is in [docs/PRIVATE-APIS.md](docs/PRIVATE-APIS.md). How the app is built is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

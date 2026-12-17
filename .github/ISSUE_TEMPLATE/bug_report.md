@@ -17,7 +17,7 @@ labels: bug
 
 **Your Mac**
 
-- Kenar version or commit:
+- Edgewise version or commit:
 - macOS version:
 - Mac model and trackpad (built-in, Magic Trackpad):
 - Display (built-in XDR, external, none):
@@ -29,17 +29,17 @@ labels: bug
 These do not change anything and contain no personal data. Paste what is relevant, or all of it.
 
 ```
-Kenar --devices
-Kenar --diagnose
+Edgewise --devices
+Edgewise --diagnose
 ```
 
-If it is about media, also `Kenar --now-playing=5` while something plays (it prints title and artist: remove them if
+If it is about media, also `Edgewise --now-playing=5` while something plays (it prints title and artist: remove them if
 you prefer).
 
 **Log**
 
 ```
-/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.tavsan.kenar" OR subsystem == "Kenar"'
+/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.tavsan.edgewise" OR subsystem == "Edgewise"'
 ```
 
 **Anything else**

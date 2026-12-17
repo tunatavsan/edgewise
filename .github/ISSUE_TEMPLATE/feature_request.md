@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest something Kenar could do
+about: Suggest something Edgewise could do
 labels: enhancement
 ---
 
@@ -10,7 +10,7 @@ labels: enhancement
 
 **Where on the trackpad, and how it should feel**
 
-<!-- Kenar tells gestures apart by shape and timing. If it is a new gesture, say how it differs from a pointer move, a
+<!-- Edgewise tells gestures apart by shape and timing. If it is a new gesture, say how it differs from a pointer move, a
 click, a resting palm and typing, or why it cannot be confused with them. -->
 
 **Does it need a private macOS interface?**

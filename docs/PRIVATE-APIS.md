@@ -1,9 +1,9 @@
 # Private interfaces
 
-Kenar cannot do its job with public API alone: macOS has no public way to read raw trackpad touches, to drive the trackpad's
+Edgewise cannot do its job with public API alone: macOS has no public way to read raw trackpad touches, to drive the trackpad's
 haptic engine, to change the built-in display's brightness, or to read what another app is playing. This page lists every
-private interface Kenar uses, what it is for, what breaks if Apple changes it, and how Kenar degrades. It is meant to be
-checked against the code: every symbol below is looked up in the source, and `Kenar --devices` prints which of them resolve
+private interface Edgewise uses, what it is for, what breaks if Apple changes it, and how Edgewise degrades. It is meant to be
+checked against the code: every symbol below is looked up in the source, and `Edgewise --devices` prints which of them resolve
 on your Mac.
 
 Principles that apply to all of them:
@@ -18,7 +18,7 @@ Principles that apply to all of them:
 ## MultitouchSupport (raw touches and haptics)
 
 `/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport`, resolved in
-`Sources/Kenar/Platform/Multitouch.swift`.
+`Sources/Edgewise/Platform/Multitouch.swift`.
 
 | Symbol | Required | Used for |
 |---|---|---|
@@ -35,7 +35,7 @@ the one active device is looked up in a lock-protected route.
 
 ### The 96-byte touch record
 
-Each contact in a frame is a 96-byte record. Kenar reads these offsets (`Sources/KenarCore/Input/TouchRecord.swift`); the
+Each contact in a frame is a 96-byte record. Edgewise reads these offsets (`Sources/EdgewiseCore/Input/TouchRecord.swift`); the
 layout was verified on macOS 27 (921 field checks against the author's recordings), and the live reader and the recording replay
 share the same decoder:
 
@@ -55,7 +55,7 @@ never starts a gesture.
 
 ### The haptic actuator
 
-The AppKit haptic performer stays silent for an app that is never frontmost, which a menu bar app almost always is, so Kenar
+The AppKit haptic performer stays silent for an app that is never frontmost, which a menu bar app almost always is, so Edgewise
 drives the actuator directly. The framework spends an opened handle after one actuation, so each cue creates, opens,
 actuates (`MTActuatorActuate(actuator, waveform, 0, 0, 0)`) and closes an actuator, on a private queue. Waveforms used:
 1, 3 and 5 are soft bumps, 4 adds a short tone, 6 is the strongest tap. Steps are spaced at least 45 ms apart and at most
@@ -63,7 +63,7 @@ three cues wait in the queue.
 
 ### If it changes
 
-- **A required symbol is missing:** Kenar cannot read the trackpad. The input path reports "The multitouch framework is not
+- **A required symbol is missing:** Edgewise cannot read the trackpad. The input path reports "The multitouch framework is not
   available on this macOS", the main window shows it in plain words, and nothing acts on touches. The keyboard's keys, the
   menu bar and the main window still work.
 - **The record layout changes:** each record is checked (`TouchRecord.isPlausible`: a known state, finite numbers, positions
@@ -71,7 +71,7 @@ three cues wait in the queue.
   After 8 implausible frames in a row the reader stops, logs the reason and the UI says "The trackpad's touch records no
   longer look as expected: macOS may have changed their layout." No gesture is recognised from bad data.
 - **An actuator symbol is missing, or an actuation fails:** no haptics; everything else works. A failed actuation makes
-  Kenar look the trackpad up again on the next cue. `--devices` reports whether an actuator can be created without
+  Edgewise look the trackpad up again on the next cue. `--devices` reports whether an actuator can be created without
   actuating.
 
 ## IOKit registry: trackpads and display luminance
@@ -82,13 +82,13 @@ These are public IOKit calls reading properties that are not documented.
   `Multitouch ID` and `Product`. Used to choose the built-in trackpad (never a virtual mirror, which tools like Mos add),
   to size it, and to find the actuator. If a key is missing the framework's own answers are used.
 - The display framebuffer `disp0`: `IOMFBBrightnessLevel` and `BLNitsCap`, 16.16 fixed point, give the panel's luminance and
-  the most the system allows now. Kenar divides the EDR headroom back out to get the luminance of ordinary white, which is
+  the most the system allows now. Edgewise divides the EDR headroom back out to get the luminance of ordinary white, which is
   what the HUD shows in nits. If they are missing (not an Apple silicon laptop, lid closed) the HUD shows percent.
 
 ## DisplayServices (brightness)
 
 `/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices`, resolved in
-`Sources/Kenar/Levels/DisplayBrightness.swift`.
+`Sources/Edgewise/Levels/DisplayBrightness.swift`.
 
 | Symbol | Used for |
 |---|---|
@@ -105,15 +105,15 @@ The boost uses only public calls, but it relies on behaviour Apple does not prom
 extended dynamic range content makes macOS open the panel's HDR headroom, and `CGSetDisplayTransferByTable` then scales the
 gamma table up so ordinary content uses it (white measured before the window opens, because opening it raises the backlight).
 Safeguards: the table returns to normal when the boost is dropped and, because the display server restores gamma tables
-of a process that exits, when Kenar quits or crashes. The boost ends by itself when the screens sleep or lock, when the
+of a process that exits, when Edgewise quits or crashes. The boost ends by itself when the screens sleep or lock, when the
 thermal state reaches "serious", on battery below the configured percentage (20 by default), or when the table no longer
-looks like Kenar's own. It does not start when another app (for example, BetterDisplay's XDR mode) already holds the table
+looks like Edgewise's own. It does not start when another app (for example, BetterDisplay's XDR mode) already holds the table
 above 1; the HUD says "In use". **If it changes:** the boost is refused (with a pause, then tried again later) and the
 brightness range stops at the top of the normal range.
 
 ## CoreDock and the login framework (system actions)
 
-Resolved in `Sources/Kenar/Platform/SystemActions.swift`.
+Resolved in `Sources/Edgewise/Platform/SystemActions.swift`.
 
 | Symbol | Library | Used for |
 |---|---|---|
@@ -130,12 +130,12 @@ would happen.
 
 `/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote`. Since macOS 15.4 a process that is not signed by
 Apple gets nothing back from the "get now playing" calls; an Apple platform binary still does, and sending commands is
-unrestricted. Kenar therefore reads through `/usr/bin/perl` (see [ARCHITECTURE.md](ARCHITECTURE.md)) and sends commands
+unrestricted. Edgewise therefore reads through `/usr/bin/perl` (see [ARCHITECTURE.md](ARCHITECTURE.md)) and sends commands
 through the same helper, with fallbacks. The declarations follow WebKit's BSD-licensed `MediaRemoteSPI.h`; no third-party
 code is copied.
 
-Functions, looked up in `Sources/KenarNowPlaying/KenarNowPlaying.c` (and the first one also in
-`Sources/Kenar/Media/SystemMediaKey.swift`):
+Functions, looked up in `Sources/EdgewiseNowPlaying/EdgewiseNowPlaying.c` (and the first one also in
+`Sources/Edgewise/Media/SystemMediaKey.swift`):
 
 | Symbol | Used for |
 |---|---|
@@ -173,7 +173,7 @@ Chromium and Firefox accept only that; 17 and 18 are used for live streams and w
 - **Reading breaks** (a symbol is missing, or Apple's check starts rejecting even the perl route): no song card, no running
   total for skips and no position-based skipping (the skip falls back to 17 or 18). The helper's health shows in the UI
   as "media reader" not running; it is restarted with a back-off of 0.5 s up to 30 s.
-- **Sending breaks in the helper:** the command is answered "MediaRemote is missing" or times out after 2 s, and Kenar
+- **Sending breaks in the helper:** the command is answered "MediaRemote is missing" or times out after 2 s, and Edgewise
   sends it from its own process through `MRMediaRemoteSendCommand`. If that fails too, track commands go out as the
   keyboard's own media keys (`NX_KEYTYPE_PLAY` 16, `NEXT` 17, `PREVIOUS` 18 as system-defined events), and only when a
   known player is open or a browser is making sound, so macOS does not launch Music by mistake. A skip by interval
@@ -182,14 +182,14 @@ Chromium and Firefox accept only that; 17 and 18 are used for live streams and w
 
 ## Liquid Glass variants (AppKit)
 
-`Sources/Kenar/HUD/HUDGlass.swift`. The public `NSGlassEffectView` blurs what is behind a separate window but does not bend
-it at the edges the way the Dock's and the lens's glass do. For the "dock" and "lens" looks, Kenar sets two private,
+`Sources/Edgewise/HUD/HUDGlass.swift`. The public `NSGlassEffectView` blurs what is behind a separate window but does not bend
+it at the edges the way the Dock's and the lens's glass do. For the "dock" and "lens" looks, Edgewise sets two private,
 integer-valued keys on the view through key-value coding, only after checking that the view has an integer getter and a
 one-argument setter of an integer type:
 
 - `_variant`: 2 for the Dock's glass, 20 for the lens's. The public clear style's own value is read first and put back for the
   "clear" look.
-- `_subduedState`: AppKit's dull look for a window that is not key; Kenar sets it to 0.
+- `_subduedState`: AppKit's dull look for a window that is not key; Edgewise sets it to 0.
 
 It also tunes the backdrop's blur by finding the `CABackdropLayer` in the glass's layer tree and setting `inputBlurRadius` and
 `inputBlurOpacity0` through `inputBlurOpacity4` on its filter, through the filter's own `inputKeys`, and remembers the originals so it
@@ -208,15 +208,15 @@ Reduce Transparency on, the HUD paints an opaque plate and the glass steps aside
   register the trackpad again.
 - The `Clicking` preference of `com.apple.AppleMultitouchTrackpad` and
   `com.apple.driver.AppleBluetoothMultitouch.trackpad`: whether tap to click is on, so a bottom-strip tap's click is taken
-  back only when macOS makes one. If neither can be read, Kenar assumes it is on, which only means a harmless extra check.
+  back only when macOS makes one. If neither can be read, Edgewise assumes it is on, which only means a harmless extra check.
 - Hardware-level media key events (`NSEvent` subtype 8, key codes 0 to 3 and 7) in the tap that serves the keyboard's volume
-  and brightness keys. The tap needs Accessibility; a key Kenar does not serve passes to the system untouched.
+  and brightness keys. The tap needs Accessibility; a key Edgewise does not serve passes to the system untouched.
 
 ## Summary of what degrades
 
 | If this goes away | You lose | Everything else |
 |---|---|---|
-| MultitouchSupport (required symbols or record layout) | All gestures | Menu bar, window, keyboard keys with Kenar's display |
+| MultitouchSupport (required symbols or record layout) | All gestures | Menu bar, window, keyboard keys with Edgewise's display |
 | MultitouchSupport actuator | Haptics | Gestures |
 | DisplayServices | Brightness by slide or key | Volume, media, top edge, corners |
 | IOKit luminance keys | Nits in the HUD (percent is shown) and the brightness stops in nits | Brightness itself |
@@ -227,5 +227,5 @@ Reduce Transparency on, the HUD paints an opaque plate and the glass steps aside
 | MediaRemote sending | Direct commands (falls back to media keys for track commands) | Reading, everything else |
 | Private glass keys | The Dock-like bend of the HUD | The HUD, with public clear glass |
 
-If something here stops working after a macOS update, run `Kenar --devices` and open an issue with its output (it contains
+If something here stops working after a macOS update, run `Edgewise --devices` and open an issue with its output (it contains
 no personal data) and your macOS version.

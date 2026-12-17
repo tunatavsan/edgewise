@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Kenar</string>
+	<string>Edgewise</string>
 	<key>CFBundleExecutable</key>
-	<string>Kenar</string>
+	<string>Edgewise</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.tavsan.kenar</string>
+	<string>com.tavsan.edgewise</string>
 	<key>CFBundleName</key>
-	<string>Kenar</string>
+	<string>Edgewise</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
