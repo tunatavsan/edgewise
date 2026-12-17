@@ -146,6 +146,14 @@ private struct ZonePage: View {
                     .font(Theme.Typeface.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if state.settings.top.mode == .windowPlacement {
+                    Text(
+                        "Starts on Fill. A window Edgewise placed shows Restore in that layout’s place: lift there to "
+                            + "put it back as it was.")
+                        .font(Theme.Typeface.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if [.tabs, .windowPlacement].contains(state.settings.top.mode) { accessibilityNote }
             case .bottom(let bottom):
                 GroupLabel("Action")

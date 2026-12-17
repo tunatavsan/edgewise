@@ -32,6 +32,135 @@ import Testing
         #expect(targets[0].width + targets[2].width == 1001)
     }
 
+    // MARK: Layouts
+
+    /// An invented 1800 x 1130 visible frame, as under a notch with the Dock hidden.
+    let wide = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+
+    private func target(_ layout: WindowLayout, _ area: CGRect, gap: CGFloat = 0, window: CGSize? = nil) -> CGRect {
+        PlacementGeometry.target(for: layout, in: area, gap: gap, window: window)
+    }
+
+    @Test func thirdsAndTwoThirdsSplitTheWidth() {
+        #expect(target(.leftThird, wide) == CGRect(x: 0, y: 0, width: 600, height: 1130))
+        #expect(target(.centerThird, wide) == CGRect(x: 600, y: 0, width: 600, height: 1130))
+        #expect(target(.rightThird, wide) == CGRect(x: 1200, y: 0, width: 600, height: 1130))
+        #expect(target(.leftTwoThirds, wide) == CGRect(x: 0, y: 0, width: 1200, height: 1130))
+        #expect(target(.rightTwoThirds, wide) == CGRect(x: 600, y: 0, width: 1200, height: 1130))
+    }
+
+    @Test func anOddWidthLeavesNoGapBetweenThirds() {
+        let area = CGRect(x: 10, y: 0, width: 1001, height: 600)
+        let left = target(.leftThird, area)
+        let middle = target(.centerThird, area)
+        let right = target(.rightThird, area)
+        #expect(left.width == 333 && middle.width == 333 && right.width == 335)
+        #expect(left.maxX == middle.minX && middle.maxX == right.minX && right.maxX == area.maxX)
+        // Two thirds and the third beside them tile the area exactly, both ways round.
+        #expect(target(.leftTwoThirds, area).maxX == right.minX)
+        #expect(target(.rightTwoThirds, area).minX == left.maxX)
+        #expect(target(.rightTwoThirds, area).maxX == area.maxX)
+    }
+
+    @Test func marginsKeepTheGapFromTheEdgesAndBetweenTiles() {
+        let area = CGRect(x: 0, y: 25, width: 1440, height: 850)
+        #expect(target(.fill, area, gap: 8) == CGRect(x: 8, y: 33, width: 1424, height: 834))
+        let left = target(.leftHalf, area, gap: 8)
+        let right = target(.rightHalf, area, gap: 8)
+        #expect(left == CGRect(x: 8, y: 33, width: 708, height: 834))
+        #expect(right.minX - left.maxX == 8)
+        #expect(right.maxX == area.maxX - 8)
+        let twoThirds = target(.leftTwoThirds, area, gap: 8)
+        let third = target(.rightThird, area, gap: 8)
+        #expect(third.minX - twoThirds.maxX == 8)
+        #expect(third.maxX == area.maxX - 8)
+        #expect(target(.leftThird, area, gap: 8).minX == 8)
+        #expect(target(.centerThird, area, gap: 8).minX - target(.leftThird, area, gap: 8).maxX == 8)
+    }
+
+    @Test func aMarginTooLargeForTheAreaIsCapped() {
+        let area = CGRect(x: 0, y: 0, width: 800, height: 600)
+        // An eighth of the shorter side at most.
+        #expect(target(.fill, area, gap: 1000) == area.insetBy(dx: 75, dy: 75))
+        #expect(target(.fill, area, gap: -5) == area)
+    }
+
+    @Test func topAndBottomHalvesFollowAppKitsUpwardY() {
+        let area = CGRect(x: 0, y: 25, width: 1440, height: 851)
+        let bottom = target(.bottomHalf, area)
+        let top = target(.topHalf, area)
+        #expect(bottom == CGRect(x: 0, y: 25, width: 1440, height: 425))
+        #expect(top == CGRect(x: 0, y: 450, width: 1440, height: 426))
+        #expect(top.maxY == area.maxY)
+        let gapped = (target(.bottomHalf, area, gap: 8), target(.topHalf, area, gap: 8))
+        #expect(gapped.1.minY - gapped.0.maxY == 8)
+    }
+
+    @Test func quartersAreAHalfColumnAndAHalfRow() {
+        let area = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        #expect(target(.topLeft, area) == CGRect(x: 0, y: 450, width: 720, height: 450))
+        #expect(target(.topRight, area) == CGRect(x: 720, y: 450, width: 720, height: 450))
+        #expect(target(.bottomLeft, area) == CGRect(x: 0, y: 0, width: 720, height: 450))
+        #expect(target(.bottomRight, area) == CGRect(x: 720, y: 0, width: 720, height: 450))
+        let topLeft = target(.topLeft, area, gap: 8)
+        let bottomRight = target(.bottomRight, area, gap: 8)
+        #expect(topLeft.minX == 8 && topLeft.maxY == 892)
+        #expect(bottomRight.minX - topLeft.maxX == 8 && topLeft.minY - bottomRight.maxY == 8)
+        #expect(bottomRight.maxX == 1432 && bottomRight.minY == 8)
+    }
+
+    @Test func centerTakesSixtyBySeventyFivePercentInTheMiddle() {
+        #expect(target(.center, wide) == CGRect(x: 360, y: 141, width: 1080, height: 847))
+        // Margins do not change it: it is inside them already.
+        #expect(target(.center, wide, gap: 8) == target(.center, wide))
+    }
+
+    @Test func centerKeepsTheWindowsOwnSizeWhereItIsSmaller() {
+        #expect(target(.center, wide, window: CGSize(width: 500, height: 400)) == CGRect(x: 650, y: 365, width: 500, height: 400))
+        // Wider than the share, shorter than it: each direction on its own.
+        let mixed = target(.center, wide, window: CGSize(width: 1700, height: 301))
+        #expect(mixed == CGRect(x: 360, y: 414, width: 1080, height: 301))
+        // An unknown or empty size counts as none.
+        #expect(target(.center, wide, window: .zero) == target(.center, wide))
+    }
+
+    // MARK: A size the app keeps
+
+    @Test func aSmallerSizeIsCentredInTheTarget() {
+        // Terminal-like size increments: a little narrower and shorter than asked.
+        let left = CGRect(x: 0, y: 0, width: 900, height: 1130)
+        #expect(PlacementGeometry.fitted(CGSize(width: 891, height: 1122), to: left, in: wide)
+            == CGRect(x: 5, y: 4, width: 891, height: 1122))
+    }
+
+    @Test func aLargerSizeStaysOnScreen() {
+        // A minimum width above a third: centred on the third, then pulled back inside the visible frame.
+        let leftThird = CGRect(x: 0, y: 0, width: 600, height: 1130)
+        let rightThird = CGRect(x: 1200, y: 0, width: 600, height: 1130)
+        let size = CGSize(width: 700, height: 1130)
+        #expect(PlacementGeometry.fitted(size, to: leftThird, in: wide) == CGRect(x: 0, y: 0, width: 700, height: 1130))
+        #expect(PlacementGeometry.fitted(size, to: rightThird, in: wide).maxX == wide.maxX)
+        // Still centred on the target when there is room.
+        let middle = CGRect(x: 600, y: 0, width: 600, height: 1130)
+        #expect(PlacementGeometry.fitted(size, to: middle, in: wide).midX == middle.midX)
+    }
+
+    @Test func aSizeLargerThanTheScreenKeepsItsTitleBarOnScreen() {
+        let area = CGRect(x: 0, y: 25, width: 1440, height: 850)
+        let fitted = PlacementGeometry.fitted(CGSize(width: 1600, height: 900), to: area, in: area)
+        #expect(fitted.minX == area.minX)
+        #expect(fitted.maxY == area.maxY)
+    }
+
+    @Test func framesMatchWithinTheTolerance() {
+        let frame = CGRect(x: 100, y: 100, width: 800, height: 600)
+        #expect(PlacementGeometry.matches(frame, frame.offsetBy(dx: 2, dy: -2), tolerance: 2))
+        #expect(!PlacementGeometry.matches(frame, frame.offsetBy(dx: 3, dy: 0), tolerance: 2))
+        #expect(!PlacementGeometry.matches(frame, frame.insetBy(dx: 0, dy: -1.5), tolerance: 1))
+    }
+
+    // MARK: Screens and coordinates
+
     @Test func aWindowBelongsToTheScreenItOverlapsMost() {
         let screens = [primary, left, above]
         #expect(PlacementGeometry.screenIndex(holding: CGRect(x: 200, y: 200, width: 600, height: 400), in: screens) == 0)

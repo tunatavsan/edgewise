@@ -328,8 +328,8 @@ final class EngineCore: @unchecked Sendable {
     private func receiveScrubPlacement(_ plan: PlacementPlan, generation: Int) {
         guard var current = scrub, current.generation == generation else { return }
         current.placement = plan
-        current.start = ScrubMath.placementStart
-        let position = self.position(of: current) ?? (ScrubMath.placementStart, 0)
+        current.start = plan.start
+        let position = self.position(of: current) ?? (plan.start, 0)
         current.index = position.index
         scrub = current
         publish(current, lead: position.lead, phase: current.moved ? .scrubbing : .armed)
@@ -342,10 +342,9 @@ final class EngineCore: @unchecked Sendable {
             return ScrubMath.position(
                 millimetres: scrub.millimetres, step: scrub.step, count: items.count, start: scrub.start)
         case .windowPlacement:
-            guard scrub.placement != nil else { return nil }
-            return ScrubMath.position(
-                millimetres: scrub.millimetres, step: scrub.step, count: PlacementHUD.Layout.standard.count,
-                start: ScrubMath.placementStart)
+            guard let plan = scrub.placement else { return nil }
+            return ScrubMath.placementPosition(
+                millimetres: scrub.millimetres, step: scrub.step, count: plan.layouts.count, start: plan.start)
         case .tabs:
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: nil)
         case .off:
@@ -365,7 +364,7 @@ final class EngineCore: @unchecked Sendable {
 
     private func placementHUD(_ scrub: Scrub, plan: PlacementPlan, lead: Double, phase: ScrubHUD.Phase) -> PlacementHUD {
         PlacementHUD(
-            layouts: PlacementHUD.Layout.standard, selected: scrub.index, lead: lead, phase: phase,
+            layouts: plan.layouts, selected: scrub.index, lead: lead, phase: phase,
             targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: plan.failure)
     }
 

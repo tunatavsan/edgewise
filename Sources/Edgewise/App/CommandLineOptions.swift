@@ -7,7 +7,8 @@ enum CommandLineOptions {
           --devices                 list trackpads, the private symbols that resolve, and the actuator
           --levels                  read volume, brightness and the boost headroom (changes nothing)
           --now-playing[=seconds]   watch what the system reports as playing
-          --window                  show the window placement would act on and where it would put it (moves nothing)
+          --window                  show the window placement would act on, every slot of the strip, where each
+                                    would put it and the margin in use (moves nothing)
           --outputs                 list the sound outputs and what kind each is (changes nothing)
           --diagnose                health and a settings summary
           --selftest [--seconds=N]  run the gesture engine on live touches without acting, then report

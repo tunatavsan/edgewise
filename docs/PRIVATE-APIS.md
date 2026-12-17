@@ -14,7 +14,7 @@ Principles that apply to all of them:
   layer and filter), the code checks it before acting and stops rather than acts on garbage.
 - **A missing piece costs only the feature that needs it.** The table at the end says which.
 - Anything that can be done with a public API is. Private interfaces are used for the four jobs above and for the few system actions in the table at the end (Dock
-  gestures, locking the screen, the glass look), and nothing else.
+  gestures, locking the screen, the glass look, telling windows apart for window placement's restore), and nothing else.
 
 ## MultitouchSupport (raw touches and haptics)
 
@@ -129,6 +129,22 @@ the HUD. Without `SACLockScreenImmediate`, the lock action runs `pmset displaysl
 password after the display sleeps. The route for each action is chosen without performing it, so `--devices` can say what
 would happen.
 
+## The window number of an Accessibility element (window placement)
+
+Resolved in `Sources/Edgewise/Platform/WindowPlacer.swift`, from `ApplicationServices` (the symbol lives in HIServices).
+
+| Symbol | Used for |
+|---|---|
+| `_AXUIElementGetWindow(element, &windowNumber)` | The window number (`CGWindowID`) of the window in front, which names that window for as long as it exists |
+
+Window placement remembers, for each of the last 32 windows it placed, the frame the window had before, so the same
+layout again puts it back. The window number tells those windows apart. Only Accessibility elements are passed in; the
+answer is a number and is compared, never used to act on a window. `Edgewise --window` says whether it resolves.
+
+**If it changes:** windows are told apart by their Accessibility element instead (process ID plus `CFEqual`, which
+holds for as long as the app keeps the same element for the window). Restore works as before for nearly every app; an
+app that hands out a new element for the same window loses its restore slot, nothing else.
+
 ## MediaRemote (now playing and media commands)
 
 `/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote`. Since macOS 15.4 a process that is not signed by
@@ -216,6 +232,10 @@ like the Smoke look. With Reduce Transparency on, the HUD draws an opaque graphi
 - The `Clicking` preference of `com.apple.AppleMultitouchTrackpad` and
   `com.apple.driver.AppleBluetoothMultitouch.trackpad`: whether tap to click is on, so a bottom-strip tap's click is taken
   back only when macOS makes one. If neither can be read, Edgewise assumes it is on, which only means a harmless extra check.
+- The `EnableTiledWindowMargins` and `TiledWindowSpacing` preferences of `com.apple.WindowManager` ("Tiled windows have
+  margins" in Desktop & Dock): read before each placement so Edgewise keeps the same gap as macOS's own tiling (8 points
+  when the spacing is not set, measured by others against the system's Fill on macOS 26). Never written. If they cannot
+  be read, windows are placed without margins.
 - Hardware-level media key events (`NSEvent` subtype 8, key codes 0 to 3 and 7) in the tap that serves the keyboard's volume
   and brightness keys. The tap needs Accessibility; a key Edgewise does not serve passes to the system untouched.
 
@@ -230,6 +250,7 @@ like the Smoke look. With Reduce Transparency on, the HUD draws an opaque graphi
 | The XDR boost's assumptions | Brightness above the normal range | Normal brightness |
 | CoreDock | App windows, Show desktop (Mission Control and Apps open their apps) | Everything else |
 | `SACLockScreenImmediate` | Instant lock (falls back to display sleep) | Everything else |
+| `_AXUIElementGetWindow` | Nothing visible (windows are told apart by their element) | Window placement and restore |
 | MediaRemote reading | Song card, position-based skips | Play, pause, next, previous, skip by interval, through the fallbacks |
 | MediaRemote sending | Direct commands (falls back to media keys for track commands) | Reading, everything else |
 | AppKit asking the window for its active look | The HUD glass's active look (it turns paler) | The HUD |
