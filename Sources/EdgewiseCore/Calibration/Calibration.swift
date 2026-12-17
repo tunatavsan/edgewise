@@ -18,7 +18,7 @@ public enum CalibrationStep: String, Sendable, Codable, CaseIterable {
     case leftEdge
     /// Tap the bottom strip: left, middle, right.
     case bottomTaps
-    /// Flick sideways starting low on the pad (up to the flick zone, the strip included): right, then left.
+    /// Flick sideways in the bottom strip, where the taps go: right, then left.
     case bottomFlicks
     /// Rest a finger at the top edge, then slide sideways (only while the top edge does something).
     case topScrub

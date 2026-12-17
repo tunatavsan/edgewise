@@ -19,7 +19,7 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 | Bottom strip, left third | Tap | Skip back (10 s) |
 | Bottom strip, middle third | Tap | Play or pause |
 | Bottom strip, right third | Tap | Skip forward (10 s) |
-| Low on the pad (up to about 21.5 mm from the bottom edge, strip included) | Flick sideways | Previous or next track |
+| Bottom strip, anywhere | Flick sideways | Previous or next track |
 | Top edge | Rest a finger for a moment, then slide sideways | App switcher (or tabs, or off) |
 | Top-left corner | Double tap | Mission Control |
 | Top-right corner | Double tap | Mute or unmute |
@@ -47,8 +47,10 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 - **Calibration.** About two minutes of guided gestures and ordinary use (slides, taps, flicks, double taps, pointer,
   typing) tune the thresholds to your hand. Edgewise replays the recording under your current settings and under the
   proposal, shows you the numbers, and offers the proposal only if it scores better.
-- **Menu bar panel and main window.** A live drawing of the trackpad with the fingers on it, every zone clickable, and
-  settings for edges, media, feedback and general options.
+- **One window.** A live drawing of your trackpad with your fingers on it: click a zone, or simply touch it on the
+  trackpad, and its inspector slides in with the action, the zone's size in millimetres and a Try button. Calibrate and
+  Settings are the window's two other modes. No menu bar icon: close the window and Edgewise keeps working in the
+  background; open the app again to bring the window back.
 
 | | |
 |---|---|
@@ -83,7 +85,9 @@ Developer ID identity if you have one, else ad hoc. A stable identity keeps the 
 rebuilds; an ad-hoc build loses it on every rebuild. `EDGEWISE_SIGN_IDENTITY=-` forces an ad-hoc signature (use it for a
 build you hand to someone else: a development certificate carries your name and team ID).
 
-Edgewise has no icon in the Dock. Look for it in the menu bar; open the main window from its panel.
+Edgewise opens its window at launch and shows a Dock icon while the window is open. Closing the window leaves it
+running in the background with no icon; open Edgewise again (Finder, Spotlight, Launchpad) to bring the window back.
+When it starts at login it stays in the background.
 
 ### First run and permissions
 
@@ -128,11 +132,10 @@ shares scale with the pad). They come from the author's recordings and are what 
 | Edge slide | A contact the driver calls a palm and shaped as an elongated oval needs this much travel | 8 mm (elongation 1.65 or more) |
 | Edge slide | A click or a second finger this soon after it started undoes it | 150 ms |
 | Edge slide | Starting further in than 5 mm or 10 mm from the edge needs more travel, and straighter | 2.5 mm / 4 mm |
-| Bottom tap | Lands in the bottom strip | 15 % of the height (about 11.5 mm) |
+| Bottom tap and flick | Land in, or start in, the bottom strip; a tap moves at most 2 mm, a flick at least 9 mm sideways, so movement tells them apart | 15 % of the height (about 11.5 mm), adjustable from 6 to 25 mm |
 | Bottom tap | Shortest and stillest touch that counts | at most 250 ms and 2 mm of movement, one finger, no physical click |
 | Bottom tap | Zones | thirds of the width; the middle one is adjustable (20 to 60 %) |
 | Bottom tap | Second tap after one that acted | ignored for 300 ms |
-| Bottom flick | Starts below, strip included (a tap moves at most 2 mm, a flick at least 4.5 mm, so movement tells them apart) | 28 % of the height (about 21.5 mm) |
 | Bottom flick | Sideways travel | 9 to 40 mm (5 mm if done within 150 ms at 90 mm/s or more) |
 | Bottom flick | Straightness | vertical movement at most 0.4 of the sideways travel and 8 mm |
 | Bottom flick | Still moving when it lifts, which tells it from a pointer move that slows onto a target | 35 mm/s or more over the last 40 ms |

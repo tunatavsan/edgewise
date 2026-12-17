@@ -56,7 +56,7 @@ never starts a gesture.
 
 ### The haptic actuator
 
-The AppKit haptic performer stays silent for an app that is never frontmost, which a menu bar app almost always is, so Edgewise
+The AppKit haptic performer stays silent for an app that is never frontmost, which Edgewise mostly is (it works with its window closed), so Edgewise
 drives the actuator directly. The framework spends an opened handle after one actuation, so each cue creates, opens,
 actuates (`MTActuatorActuate(actuator, waveform, 0, 0, 0)`) and closes an actuator, on a private queue. Waveforms used:
 1, 3 and 5 are soft bumps, 4 adds a short tone, 6 is the strongest tap. Steps are spaced at least 45 ms apart and at most
@@ -66,7 +66,7 @@ three cues wait in the queue.
 
 - **A required symbol is missing:** Edgewise cannot read the trackpad. The input path reports "The multitouch framework is not
   available on this macOS", the main window shows it in plain words, and nothing acts on touches. The keyboard's keys, the
-  menu bar and the main window still work.
+  window still works.
 - **The record layout changes:** each record is checked (`TouchRecord.isPlausible`: a known state, finite numbers, positions
   within -0.1 to 1.1, a sane size, a contact count of 32 or fewer). An implausible frame is dropped and never passed on.
   After 8 implausible frames in a row the reader stops, logs the reason and the UI says "The trackpad's touch records no
@@ -219,7 +219,7 @@ Reduce Transparency on, the HUD paints an opaque plate and the glass steps aside
 
 | If this goes away | You lose | Everything else |
 |---|---|---|
-| MultitouchSupport (required symbols or record layout) | All gestures | Menu bar, window, keyboard keys with Edgewise's display |
+| MultitouchSupport (required symbols or record layout) | All gestures | The window, keyboard keys with Edgewise's display |
 | MultitouchSupport actuator | Haptics | Gestures |
 | DisplayServices | Brightness by slide or key | Volume, media, top edge, corners |
 | IOKit luminance keys | Nits in the HUD (percent is shown) and the brightness stops in nits | Brightness itself |

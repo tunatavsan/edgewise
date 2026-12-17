@@ -24,9 +24,12 @@ and replay with the same results), but the architecture, the interface and the m
 - **Every trigger can be bound to an action** from a library: play or pause, next, previous, skip forward or back, mute,
   Mission Control, app windows, show desktop, apps, lock screen, screenshot, open an app, run a Shortcut, press a
   keyboard shortcut, or nothing.
-- **New interface**, written from scratch: a menu bar panel and a main window with Overview, Gestures, Edges, Media,
-  Feedback & HUD, Calibration and General pages, a live drawing of the trackpad with the fingers on it, and zones you
-  click or drag to change.
+- **New interface**, written from scratch: one window with three modes (Gestures, Calibrate, Settings) around a live
+  drawing of the trackpad; click a zone or touch it on the trackpad to edit it. No menu bar icon; the app keeps working
+  in the background when the window is closed.
+- **Media on one strip**: the bottom strip's thirds tap for back 10 s, play or pause, forward 10 s, and a sideways
+  flick in the same strip goes to the previous or next track, for whatever plays (not only Spotify).
+- **New icon**, an Icon Composer document with Liquid Glass layers.
 - **New level display** (HUD): one glass island that morphs between the level plate, the song card, the app-switcher strip
   and a toast; drawn on a display link at up to 120 Hz; follows Reduce Motion and Reduce Transparency; three glass looks.
 - **New calibration**: guided steps for every gesture plus ordinary pointer use and typing, an answer after every attempt,

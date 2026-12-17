@@ -22,8 +22,9 @@ public struct SwipeVerdict: Sendable, Equatable {
 /// before the finger lifts; a flick does not, which is what tells the two apart. Decided on lift, so a pointer move
 /// that happens to start low is never cut short.
 public struct BottomSwipe: Sendable {
-    /// Share of the pad height, from the bottom edge, where the flick must start (`SwipeSettings.flickZone`, about
-    /// 22 mm: the author found 12 and 17 mm too low and 29 mm too high; the recordings fire no flick up to 37 mm).
+    /// Share of the pad height, from the bottom edge, where the flick must start. The pipeline sets it to the bottom
+    /// strip (`BottomSettings.stripHeight`); this standalone default only serves the recognizer's own tests. The
+    /// recordings fire no flick from as high as 37 mm.
     public var startBand = 0.28
     /// The finger must stay below this share of the height.
     public var ceiling = 0.44

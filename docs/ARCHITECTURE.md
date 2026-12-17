@@ -5,7 +5,7 @@ Edgewise is a SwiftPM package (Swift 6.2, strict concurrency, macOS 26+). It has
 | Target | What | Depends on |
 |---|---|---|
 | `EdgewiseCore` | Everything that can be decided without the operating system: gesture recognition, level mapping, settings, the action library, recordings, calibration analysis. Foundation only. All of the tests are here. | none |
-| `Edgewise` | The menu bar app: the part that touches macOS. | `EdgewiseCore` |
+| `Edgewise` | The app: the part that touches macOS. | `EdgewiseCore` |
 | `EdgewiseNowPlaying` | A small C dynamic library that reads and controls what is playing. It is loaded by `/usr/bin/perl`, not by the app. | none |
 | `edgewise-lab` | Developer tool: replays recorded touch sessions through the gesture pipeline and scores them. | `EdgewiseCore` |
 
@@ -33,7 +33,7 @@ Sources/
     Levels/         Audio output, display brightness, the XDR boost, the level controller
     Media/          The now-playing helper's host, media keys as a last resort
     HUD/            The glass island: scene, painter, glass, spring physics, frame clock
-    UI/             Menu bar item and panel, main window and its pages, the trackpad drawing
+    UI/             The window (Gestures, Calibrate, Settings), the trackpad drawing, the design tokens
     Calibration/    The calibration controller
     App/            main.swift and the engine that composes the modules
   EdgewiseNowPlaying/  EdgewiseNowPlaying.c, run inside perl
@@ -85,7 +85,7 @@ to the engine or to a platform module directly.
 - **Media** hosts the helper and sends commands (see below).
 - **HUD** is one floating panel of Liquid Glass that morphs between a level plate, a song card, the app-switcher strip
   and a toast. It never becomes key or main, so it never takes focus or clicks. It draws on a display link at 80 to 120 Hz.
-- **UI** is the menu bar item, its panel, the main window and its pages. The trackpad drawing is fed by a lock-protected
+- **UI** is one window with three modes; there is no menu bar item (see `docs/DESIGN.md`). The trackpad drawing is fed by a lock-protected
   snapshot (`LiveTouches`) that the touch queue writes about 125 times a second and the drawing reads once per display frame.
 - **Engine / App** (`App/`) composes all of the above: it receives frames, runs the pipeline, routes each event to
   levels, media, system actions, haptics and the HUD, publishes state for the UI, and applies setting changes.

@@ -43,7 +43,7 @@ public enum GestureEvent: Sendable, Equatable {
     /// A tap in the bottom strip, decided on the finger's first lifting frame. macOS makes its own click of a tap when
     /// tap-to-click is on; the app takes that click back.
     case bottomTap(BottomZone)
-    /// A sideways flick that started in the bottom flick zone, decided as the finger lifts.
+    /// A sideways flick that started in the bottom strip, decided as the finger lifts.
     case bottomFlick(SwipeDirection)
     /// The second tap of a double tap in a top corner, decided as it lifts.
     case cornerDoubleTap(Corner)
@@ -140,9 +140,8 @@ public struct GesturePipeline: Sendable {
     // - A second finger stops a scrub: any other contact in the top half, or one in the lower half that moves as far
     //   as the scrub's own activation distance (a thumb or palm resting there, not moving, is no second finger).
     // - Taps and flicks are decided on the lifting frame; a touch that moved sideways far enough to be judged as a
-    //   flick is no tap: a tap moves at most 2 mm, a flick at least 4.5 mm. A flick may start anywhere from the bottom
-    //   edge up to `flickZone`, the strip included, so tap and flick are told apart by movement, not by where they
-    //   land. The top strip is apart from both; where an edge band overlaps a zone (the corners) each candidate may
+    //   flick is no tap: a tap moves at most 2 mm, a flick at least 4.5 mm. A flick starts in the bottom strip, where
+    //   taps land, so tap and flick are told apart by movement, not by where they land. The top strip is apart from both; where an edge band overlaps a zone (the corners) each candidate may
     //   log its own verdict, but only the first to claim the touch acts.
     // - Typing, a click or a second finger turn every candidate down.
     // - A side whose edge is off never starts a slide from the contacts that landed in its band, but they stay visible
