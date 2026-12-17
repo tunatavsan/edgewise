@@ -1,0 +1,139 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.16863,0.18039,0.22353,1.00000",
+          "display-p3:0.05098,0.05490,0.07451,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0.0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1.0
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.10980,0.11765,0.14510,1.00000",
+          "display-p3:0.02353,0.02745,0.03529,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0.0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1.0
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "blur-material": 0.0,
+      "layers": [
+        {
+          "fill": {
+            "solid": "display-p3:1.00000,1.00000,1.00000,0.08000"
+          },
+          "glass": true,
+          "image-name": "capsule.svg",
+          "name": "Capsule"
+        }
+      ],
+      "lighting": "combined",
+      "name": "Control",
+      "refractivity": {
+        "depth": 0.8,
+        "enabled": true,
+        "strength": 1.0
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.85
+      }
+    },
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.95686,0.96078,0.97255,1.00000",
+                  "display-p3:0.82353,0.83529,0.86667,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0.0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1.0
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.78824,0.80392,0.83922,1.00000",
+                  "display-p3:0.61961,0.63922,0.68627,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0.0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1.0
+                  }
+                }
+              }
+            }
+          ],
+          "glass": false,
+          "image-name": "field.svg",
+          "name": "Field"
+        }
+      ],
+      "lighting": "combined",
+      "name": "Field",
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
