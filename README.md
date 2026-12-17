@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon/edgewise.png" width="128" alt="Edgewise icon"></p>
+
 # Edgewise
 
 Edgewise is a macOS app that turns the edges of your MacBook's trackpad into
@@ -6,7 +8,7 @@ headroom), tap or flick along the bottom edge to control whatever is playing, re
 to switch apps, double-tap a top corner for Mission Control or mute. Everything you do is answered with a trackpad
 haptic and a small glass display above the Dock, and every gesture can be bound to something else.
 
-![The overview page: a live drawing of the trackpad with every zone, and the recent gestures](docs/images/overview-dark.png)
+![The window: a live drawing of the trackpad with every zone; the bottom flick is selected and its inspector is open](docs/images/window-dark.jpg)
 
 ## What it does
 
@@ -54,11 +56,9 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 
 | | |
 |---|---|
-| ![Gestures page](docs/images/gestures-light.png) | ![Edges page](docs/images/edges-dark.png) |
-
-| | | |
-|---|---|---|
-| ![Menu bar panel](docs/images/menu-panel-dark.png) | ![Song card](docs/images/hud-song-card.png) | ![Brightness boost](docs/images/hud-brightness-boost.png) |
+| ![Gestures, light appearance](docs/images/window-light.jpg) | ![Calibration, the bottom taps step](docs/images/calibrate-dark.jpg) |
+| ![Settings](docs/images/settings-light.jpg) | ![Song card](docs/images/hud-song-card.png) |
+| ![Volume](docs/images/hud-volume.png) | ![Brightness boost](docs/images/hud-brightness-boost.png) |
 
 ![App switcher strip](docs/images/hud-app-switcher.png)
 
