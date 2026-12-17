@@ -9,7 +9,9 @@
 	<key>CFBundleExecutable</key>
 	<string>Edgewise</string>
 	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
+	<string>Edgewise</string>
+	<key>CFBundleIconName</key>
+	<string>Edgewise</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.tavsan.edgewise</string>
 	<key>CFBundleName</key>

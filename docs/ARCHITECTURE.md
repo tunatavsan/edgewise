@@ -39,7 +39,7 @@ Sources/
   EdgewiseNowPlaying/  EdgewiseNowPlaying.c, run inside perl
   edgewise-lab/        main.swift
 Tests/EdgewiseCoreTests/
-scripts/            check.sh (the gate), build.sh (packaging), make-icon.swift
+scripts/            check.sh (the gate), build.sh (packaging; compiles Resources/Edgewise.icon with actool)
 ```
 
 ### EdgewiseCore

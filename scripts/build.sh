@@ -15,7 +15,15 @@ cp "$BIN/Edgewise" "$APP/Contents/MacOS/Edgewise"
 # The now-playing reader: /usr/bin/perl loads it, so it is signed on its own, before the app seals it.
 cp "$BIN/libEdgewiseNowPlaying.dylib" "$APP/Contents/Frameworks/libEdgewiseNowPlaying.dylib"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-[[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The icon is an Icon Composer document; actool (Xcode) compiles it into Assets.car with an .icns fallback.
+ICON_WORK="$(mktemp -d)"
+if xcrun actool Resources/Edgewise.icon --compile "$APP/Contents/Resources" --platform macosx \
+    --minimum-deployment-target 26.0 --app-icon Edgewise --output-partial-info-plist "$ICON_WORK/icon.plist" >/dev/null; then
+    :
+else
+    echo "warning: actool could not compile the icon (it needs Xcode); the app gets the generic icon" >&2
+fi
+rm -rf "$ICON_WORK"
 
 # EDGEWISE_SIGN_IDENTITY=- forces an ad-hoc signature (use it for a build you hand to others: a development
 # certificate carries your name and team ID).
