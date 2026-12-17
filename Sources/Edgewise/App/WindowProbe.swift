@@ -28,8 +28,8 @@ enum WindowProbe {
         if let pad = report.pad {
             let words: [PlacementPad.Middle: String] = [
                 .fill: "fill (the window does not fill the screen)",
-                .restore: "restore (it fills the screen; back to where it was before)",
-                .center: "center (it fills the screen and nothing is remembered)",
+                .center: "center (it fills the screen; shrink it to the middle, proportions kept: the size it had "
+                    + "before Edgewise placed it, else \(Int(PlacementPad.shrinkShare * 100)) % of its size)",
             ]
             print("the middle (hold and lift without moving) would: \(words[pad.middle] ?? pad.middle.rawValue)")
             print("choices (\(pad.slots.count), in the HUD's order):")

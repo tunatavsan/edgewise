@@ -149,7 +149,7 @@ private struct ZonePage: View {
                 if state.settings.top.mode == .windowPlacement {
                     Text(
                         "The finger can go anywhere on the pad once it is ready. The window glides to its place; "
-                            + "a filled window Edgewise filled goes back to where it was.")
+                            + "a filled window shrinks to the middle at its earlier size, its proportions kept.")
                         .font(Theme.Typeface.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

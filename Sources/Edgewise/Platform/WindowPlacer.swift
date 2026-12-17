@@ -9,7 +9,7 @@ private let placerLog = Logger(subsystem: "com.tavsan.edgewise", category: "plac
 /// Where the window in front can go, worked out when a placement begins. Rectangles are in AppKit screen coordinates
 /// (origin at the bottom left of the primary display).
 struct PlacementPlan: Sendable, Equatable {
-    /// The nine choices in `PlacementPad.Choice` order: the middle (fill, restore or center, whichever the middle does
+    /// The nine choices in `PlacementPad.Choice` order: the middle (fill or center, whichever the middle does
     /// for this window), then left, right, top and bottom halves, then top left, top right, bottom left and bottom
     /// right quarters. Always all nine, so the HUD can show a failure in it.
     var layouts: [PlacementHUD.Layout]
@@ -189,7 +189,7 @@ struct WindowInspection {
     /// How many windows have a placement to undo.
     var rememberedCount: Int { memory.count }
 
-    /// Looks at the window in front and works out the choices for it, using `memory` for the middle's restore.
+    /// Looks at the window in front and works out the choices for it, using `memory` for the middle's centred size.
     /// `heading` is a window still gliding and where it goes: that window is planned from its target. Never moves
     /// anything.
     static func inspect(

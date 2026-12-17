@@ -174,7 +174,7 @@ extension TopMode {
         switch self {
         case .windowPlacement:
             "Rest, then move like a joystick: left, right, up or down for that half, a diagonal for a quarter. Lift "
-                + "without moving to fill the window, or to shrink a filled one back. Needs Accessibility."
+                + "without moving to fill the window, or to shrink a filled one to the middle. Needs Accessibility."
         case .outputDevice: "Rest, then slide to choose where the sound goes. Lift to switch."
         case .appSwitcher: "Steps through your open apps, most recent first. Lift to switch."
         case .tabs: "Steps through the tabs of the app in front. Needs Accessibility."

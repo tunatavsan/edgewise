@@ -193,31 +193,95 @@ private func choice(_ v: CGVector, _ previous: PlacementPad.Choice = .middle) ->
         #expect(p.slots[0].restores == false)
     }
 
-    @Test func aFilledWindowWithNothingRememberedGetsCenter() {
+    @Test func aFilledWindowWithNothingRememberedShrinksToSeventyTwoPercentCentred() {
         let p = plan(area)
         #expect(p.middle == .center)
         #expect(p.slots[0].layout == .center)
-        #expect(p.slots[0].target == PlacementGeometry.target(for: .center, in: area, window: area.size))
+        #expect(p.slots[0].restores == false)
+        let target = p.slots[0].target
+        #expect(target.width == (1440 * 0.72).rounded())
+        #expect(target.height == (875 * 0.72).rounded())
+        #expect(abs(target.midX - area.midX) <= 1)
+        #expect(abs(target.midY - area.midY) <= 1)
     }
 
-    @Test func aWindowEdgewiseFilledGoesBack() {
+    @Test func aWindowEdgewiseFilledCentresAtItsEarlierSizeNotItsEarlierPlace() {
         let memory = PlacedWindow(original: window, layout: .fill, requested: area, placed: area)
         let p = plan(area, memory: memory)
-        #expect(p.middle == .restore)
-        #expect(p.slots[0].restores)
-        #expect(p.slots[0].target == window)
+        #expect(p.middle == .center)
+        #expect(!p.slots[0].restores)
+        let target = p.slots[0].target
+        #expect(target.size == window.size)
+        #expect(target.origin != window.origin)
+        #expect(abs(target.midX - area.midX) <= 1)
+        #expect(abs(target.midY - area.midY) <= 1)
         #expect(p.forget == false)
     }
 
-    @Test func aWindowEdgewiseHalvedThenFilledGoesBackToTheFirstFrame() {
-        // Placed in the left half first, then filled: the memory keeps the frame from before the half.
+    @Test func aWindowEdgewiseHalvedThenFilledCentresAtTheFirstSize() {
         let left = PlacementGeometry.target(for: .leftHalf, in: area)
         let first = PlacementStrip.remembering(.leftHalf, kept: nil, before: window, requested: left, result: left)
         #expect(plan(left, memory: first).middle == .fill)
         let second = PlacementStrip.remembering(.fill, kept: first, before: left, requested: area, result: area)
-        let p = plan(area, memory: second)
-        #expect(p.middle == .restore)
-        #expect(p.slots[0].target == window)
+        #expect(plan(area, memory: second).slots[0].target.size == window.size)
+    }
+
+    @Test func fillAndCenterKeepTakingTurnsAtTheSameSize() {
+        // Edgewise filled it once; then middle, middle, middle, middle.
+        var memory = PlacedWindow(original: window, layout: .fill, requested: area, placed: area)
+        var frame = area
+        var centres: [CGRect] = []
+        for _ in 0..<4 {
+            let p = plan(frame, memory: memory)
+            let slot = p.slots[0]
+            if p.middle == .center { centres.append(slot.target) }
+            memory = PlacementStrip.remembering(
+                slot.layout, kept: memory, before: frame, requested: slot.target, result: slot.target)!
+            #expect(memory.original == window)
+            frame = slot.target
+        }
+        #expect(centres.count == 2)
+        #expect(centres[0] == centres[1])
+    }
+
+    @Test func aWindowFilledByHandCyclesAtSeventyTwoPercent() {
+        // Nothing remembered: centred at 72 %; the memory then holds the filled frame, which does not shrink anything.
+        let first = plan(area).slots[0]
+        let memory = PlacementStrip.remembering(.center, kept: nil, before: area, requested: first.target, result: first.target)!
+        #expect(plan(first.target, memory: memory).middle == .fill)
+        // Filled again it is back where it began: nothing to remember, and the next centre is the same.
+        let refilled = PlacementStrip.remembering(.fill, kept: memory, before: first.target, requested: area, result: area)
+        #expect(refilled == nil)
+        #expect(plan(area, memory: refilled).slots[0].target == first.target)
+    }
+
+    @Test func centringKeepsTheWindowsProportions() {
+        let tall = PlacementPad.centred(window: CGSize(width: 600, height: 800), remembered: nil, in: area)
+        #expect(abs(tall.width / tall.height - 0.75) < 0.01)
+        let wide = PlacementPad.centred(window: CGSize(width: 1000, height: 400), remembered: nil, in: area)
+        #expect(abs(wide.width / wide.height - 2.5) < 0.01)
+        #expect(wide.width == 720 && wide.height == 288)
+    }
+
+    @Test func aRememberedSizeThatFilledTheAreaUsesTheShare() {
+        let target = PlacementPad.centred(window: area.size, remembered: area.size, in: area)
+        #expect(target.size == CGSize(width: (1440 * 0.72).rounded(), height: (875 * 0.72).rounded()))
+    }
+
+    @Test func aRememberedSizeTooLargeIsScaledDownEvenlyToFit() {
+        let target = PlacementPad.centred(
+            window: area.size, remembered: CGSize(width: 1400, height: 1000), in: area, gap: 8)
+        let inner = area.insetBy(dx: 8, dy: 8)
+        #expect(target.height == inner.height)
+        #expect(abs(target.width / target.height - 1.4) < 0.01)
+        #expect(inner.contains(target))
+    }
+
+    @Test func centringStaysInsideTheMarginsAndIsWholePoints() {
+        let target = PlacementPad.centred(
+            window: CGSize(width: 1433.3, height: 871.7), remembered: nil, in: area, gap: 8)
+        #expect(area.insetBy(dx: 8, dy: 8).contains(target))
+        #expect(target.width == target.width.rounded() && target.minX == target.minX.rounded())
     }
 
     @Test func aWindowTheAppKeptSmallerStillCountsAsFilled() {
@@ -225,7 +289,7 @@ private func choice(_ v: CGVector, _ previous: PlacementPad.Choice = .middle) ->
         let kept = CGRect(x: 6, y: 7, width: 1428, height: 861)
         #expect(plan(kept).middle == .fill)
         let memory = PlacedWindow(original: window, layout: .fill, requested: area, placed: kept)
-        #expect(plan(kept, memory: memory).middle == .restore)
+        #expect(plan(kept, memory: memory).middle == .center)
     }
 
     @Test func fillingIsJudgedWithinFourPoints() {
@@ -236,24 +300,23 @@ private func choice(_ v: CGVector, _ previous: PlacementPad.Choice = .middle) ->
     @Test func theFillWithMarginsCountsAsFilled() {
         let withGap = PlacementGeometry.target(for: .fill, in: area, gap: 8)
         #expect(plan(withGap, gap: 8).middle == .center)
-        #expect(plan(withGap, gap: 8).slots[0].target == PlacementGeometry.target(for: .center, in: area, gap: 8, window: withGap.size))
     }
 
     @Test func aWindowMovedByHandIsForgotten() {
         let memory = PlacedWindow(original: window, layout: .fill, requested: area, placed: area)
-        // Dragged off the filled frame: the memory no longer holds; the window does not fill, so the middle fills.
         let moved = CGRect(x: 100, y: 100, width: 900, height: 600)
         let p = plan(moved, memory: memory)
         #expect(p.forget)
         #expect(p.middle == .fill)
     }
 
-    @Test func aWindowFilledByHandAfterAnEdgewisePlacementIsCentred() {
+    @Test func aWindowFilledByHandAfterAnEdgewisePlacementUsesTheShare() {
         // Edgewise put it in the left half; the user then filled it by hand: the memory no longer holds.
         let left = PlacementGeometry.target(for: .leftHalf, in: area)
         let memory = PlacedWindow(original: window, layout: .leftHalf, requested: left, placed: left)
         let p = plan(area, memory: memory)
         #expect(p.forget)
         #expect(p.middle == .center)
+        #expect(p.slots[0].target.width == (1440 * 0.72).rounded())
     }
 }

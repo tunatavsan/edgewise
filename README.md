@@ -22,7 +22,7 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
 | Bottom strip, middle third | Tap | Play or pause |
 | Bottom strip, right third | Tap | Skip forward (10 s) |
 | Bottom strip, anywhere | Flick sideways | Previous or next track |
-| Top edge | Rest a finger for a moment, then move it like a joystick, or lift without moving | Window placement: left, right, up or down for that half, a diagonal for a quarter; lifting without moving fills the window, or puts a filled one back (or the app switcher, sound outputs, tabs, or off, which slide sideways) |
+| Top edge | Rest a finger for a moment, then move it like a joystick, or lift without moving | Window placement: left, right, up or down for that half, a diagonal for a quarter; lifting without moving fills the window, or shrinks a filled one to the middle with its proportions kept (or the app switcher, sound outputs, tabs, or off, which slide sideways) |
 | Top-left corner | Double tap | Mission Control |
 | Top-right corner | Double tap | Mute or unmute |
 

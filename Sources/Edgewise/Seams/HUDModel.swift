@@ -150,7 +150,7 @@ struct PlacementHUD: Sendable, Equatable {
         }
     }
 
-    /// The nine choices, always in this order (`PlacementPad.Choice`): 0 the middle (`fill`, `restore` or `center`:
+    /// The nine choices, always in this order (`PlacementPad.Choice`): 0 the middle (`fill` or `center`:
     /// what holding still and lifting does for this window), 1 `leftHalf`, 2 `rightHalf`, 3 `topHalf`,
     /// 4 `bottomHalf`, 5 `topLeft`, 6 `topRight`, 7 `bottomLeft`, 8 `bottomRight`.
     var layouts: [Layout]
