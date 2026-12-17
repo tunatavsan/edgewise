@@ -71,7 +71,9 @@ import Synchronization
         print("Fed \(feeder.fed.load(ordering: .relaxed)) of \(frames.count) frames")
         let total = lastAttempts.values.reduce(0, +)
         let perStep = lastAttempts.sorted { $0.key < $1.key }.map { "\($0.value)" }.joined(separator: " ")
-        print("Attempts seen: \(total) (per step: \(perStep))")
+        // The published progress keeps only the last `attemptsShown` attempts of a step, so these are lower bounds; the
+        // haptics below count every attempt (one each).
+        print("Attempts shown (last \(CalibrationController.attemptsShown) per step): \(total) (per step: \(perStep))")
         print("Haptics: \(haptics.summary)")
         print("Final: \(describe(state.calibration, detailed: true))")
     }
