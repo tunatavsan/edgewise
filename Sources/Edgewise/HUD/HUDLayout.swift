@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import EdgewiseCore
 
 /// Every size of the HUD island, in points. The island is one dark glass surface at the bottom centre of the screen,
@@ -194,8 +195,12 @@ struct HUDScreen: Equatable {
         let display = number(of: screen)
         guard !reading.contains(display), let place = place(of: screen) else { return }
         reading.insert(display)
+        let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?
+            .processIdentifier
         Task.detached(priority: .userInitiated) {
-            let height = measure(frame: place.frame, primaryTop: place.primaryTop)
+            let bars = measure(frame: place.frame, primaryTop: place.primaryTop)
+            let shown = dock.map { dockReach(pid: $0, frame: place.frame, primaryTop: place.primaryTop) } ?? 0
+            let height = max(bars, shown)
             await MainActor.run {
                 reading.remove(display)
                 seen[display] = height
@@ -215,6 +220,40 @@ struct HUDScreen: Equatable {
 
     private static func number(of screen: NSScreen) -> CGDirectDisplayID {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+    }
+
+    /// How far the system's Dock reaches up from the bottom of `frame` right now. A Dock that hides itself is not in
+    /// `visibleFrame`, and its window covers the whole screen whether it shows or not, so its place is read through
+    /// Accessibility: its list's frame sits just below the screen's bottom edge while hidden and rises as it shows.
+    /// 0 without Accessibility. Safe off the main thread.
+    nonisolated private static func dockReach(pid: pid_t, frame: CGRect, primaryTop: CGFloat) -> CGFloat {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.1)
+        var children: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &children) == .success,
+            let elements = children as? [AXUIElement]
+        else { return 0 }
+        var reach: CGFloat = 0
+        for element in elements {
+            var position: CFTypeRef?
+            var size: CFTypeRef?
+            var origin = CGPoint.zero
+            var extent = CGSize.zero
+            guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+                AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+                let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+                AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+                AXValueGetValue(size as! AXValue, .cgSize, &extent)
+            else { continue }
+            // Accessibility measures from the primary display's top edge, y down, like window bounds.
+            let rect = CGRect(x: origin.x, y: primaryTop - origin.y - extent.height, width: extent.width, height: extent.height)
+            // Along this screen's bottom (a Dock on the left or right is not under the island).
+            guard rect.minY - frame.minY < 40, rect.maxX > frame.minX, rect.minX < frame.maxX,
+                rect.width > rect.height
+            else { continue }
+            reach = max(reach, rect.maxY - frame.minY)
+        }
+        return max(reach, 0)
     }
 
     /// `frame` is the screen's, `primaryTop` the top of the primary display, both in AppKit coordinates. Safe off the
