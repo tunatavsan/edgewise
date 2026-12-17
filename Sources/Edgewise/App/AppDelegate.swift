@@ -36,6 +36,7 @@ import os
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Self.log.notice("reopen (visible windows: \(flag, privacy: .public))")
         engine?.openMainWindow()
         return true
     }

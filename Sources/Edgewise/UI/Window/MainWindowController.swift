@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import os
 
 /// Edgewise's one window. A standard titled window with a unified toolbar and full-size content: the system draws
 /// the traffic lights where they belong and the toolbar's Liquid Glass; Edgewise only fills the toolbar with its mode
@@ -16,6 +17,7 @@ import SwiftUI
     private var modeControl: NSSegmentedControl?
     private var powerSwitch: NSSwitch?
     private var observing = false
+    private static let log = Logger(subsystem: "com.tavsan.edgewise", category: "window")
 
     init(state: AppState, navigator: Navigator) {
         self.state = state
@@ -25,14 +27,23 @@ import SwiftUI
     var isOpen: Bool { window?.isVisible == true }
 
     func show() {
+        let reused = self.window != nil
         let window = self.window ?? makeWindow()
         self.window = window
         MainMenu.installIfNeeded(state: state, navigator: navigator, controller: self)
         NSApp.setActivationPolicy(.regular)
-        window.makeKeyAndOrderFront(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        // Ordered in even when macOS declines to make Edgewise the active app (an accessory app turning regular is not
+        // always activated), so the window can never stay hidden behind a reopen that did nothing.
+        window.orderFrontRegardless()
+        window.makeKey()
         NSApp.activate()
         syncToolbar()
         observe()
+        let frame = window.frame
+        Self.log.notice(
+            "window shown (\(reused ? "reused" : "new", privacy: .public)): visible \(window.isVisible, privacy: .public), on screen \(window.screen != nil, privacy: .public), frame \(Int(frame.minX)) \(Int(frame.minY)) \(Int(frame.width)) \(Int(frame.height))"
+        )
     }
 
     func close() {
@@ -68,6 +79,7 @@ import SwiftUI
     }
 
     func windowWillClose(_ notification: Notification) {
+        Self.log.notice("window closed")
         // A calibration in progress cannot run without its window.
         if MainView.isCalibrating(state.calibration) { state.actions?.calibration(.cancel) }
         navigator.selection = nil

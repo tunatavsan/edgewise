@@ -41,7 +41,8 @@ if [[ -n "$IDENTITY" ]]; then echo "Built $APP (signed)"; else echo "Built $APP 
 if [[ "${1:-}" == "--install" ]]; then
     TARGET="$HOME/Applications/Edgewise.app"
     pkill -x Edgewise 2>/dev/null || true
-    sleep 0.5
+    # Wait for the old copy to finish quitting: a new copy that still sees it running leaves at once.
+    for _ in {1..50}; do pgrep -x Edgewise >/dev/null || break; sleep 0.1; done
     "$APP/Contents/MacOS/Edgewise" --release >/dev/null
     rm -rf "$TARGET"
     ditto "$APP" "$TARGET"
