@@ -337,8 +337,8 @@ struct WindowInspection {
         inFlight = InFlight(key: held.key, target: slot.target, generation: generation)
         let job = WindowMover.Job(
             window: held.window, application: held.application, target: slot.target, previous: held.frame.size,
-            area: slot.restores ? nil : held.area, primary: primary, glides: glides, generation: generation,
-            name: name)
+            area: slot.restores ? nil : held.area, bounds: held.area, primary: primary, glides: glides,
+            generation: generation, name: name)
         let key = held.key
         mover.run(job) { [weak self] outcome in
             guard let self else { return }
@@ -351,6 +351,38 @@ struct WindowInspection {
                 record(result: outcome.frame ?? slot.target)
             }
             finished(outcome.failure)
+        }
+        return nil
+    }
+
+    /// Moves the window in front to the next display (`PlacementGeometry.nextScreenIndex`) with its place and size kept
+    /// in proportion to the visible frame, through the same mover as a placement. It jumps rather than glides: a
+    /// window cannot be shown across two displays that have their own Spaces, so the frames in between would not be
+    /// seen. Whatever the middle remembered for the window belongs to the screen it left and is forgotten.
+    func moveToNextDisplay() -> String? {
+        let report = Self.inspect(memory: memory, heading: inFlight.map { ($0.key, $0.target) })
+        if let failure = report.failure { return failure }
+        let screens = NSScreen.screens
+        guard screens.count > 1 else { return "Only one display" }
+        guard let window = report.window, let application = report.application, let key = report.key,
+            let frame = report.appKitFrame, let primary = screens.first?.frame,
+            let index = PlacementGeometry.screenIndex(holding: frame, in: screens.map(\.frame)),
+            let next = PlacementGeometry.nextScreenIndex(after: index, in: screens.map(\.frame))
+        else { return "No window to place" }
+        let area = screens[next].visibleFrame
+        let target = PlacementGeometry.relocated(frame, from: screens[index].visibleFrame, to: area)
+        memory.forget(key)
+        let generation = mover.nextGeneration()
+        inFlight = InFlight(key: key, target: target, generation: generation)
+        let job = WindowMover.Job(
+            window: window, application: application, target: target, previous: frame.size, area: area, bounds: area,
+            primary: primary, glides: false, generation: generation, name: "next display")
+        mover.run(job) { [weak self] outcome in
+            guard let self else { return }
+            if self.inFlight?.generation == generation { self.inFlight = nil }
+            if let failure = outcome.failure {
+                placerLog.info("next display failed: \(failure, privacy: .public)")
+            }
         }
         return nil
     }
@@ -371,7 +403,7 @@ struct WindowInspection {
 
     /// The focused window, else the main window. A minimised one is returned too, so the HUD can say so. An app that
     /// does not answer in time is not asked again.
-    private static func frontWindow(of application: AXUIElement) -> (window: AXUIElement?, timedOut: Bool) {
+    static func frontWindow(of application: AXUIElement) -> (window: AXUIElement?, timedOut: Bool) {
         for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
             var value: CFTypeRef?
             let result = AXUIElementCopyAttributeValue(application, attribute as CFString, &value)
@@ -482,6 +514,8 @@ final class WindowMover: Sendable {
         var previous: CGSize
         /// The visible frame a window the app would not resize is kept inside; nil for a restore (exact frame).
         var area: CGRect?
+        /// The visible frame of the screen the window goes to: the glide's overshoot never carries it past.
+        var bounds: CGRect
         var primary: CGRect
         var glides: Bool
         var generation: Int
@@ -557,7 +591,7 @@ final class WindowMover: Sendable {
             report.fellBack = true
             return report
         }
-        let steps = WindowGlide.steps(from: start, to: job.target)
+        let steps = WindowGlide.steps(from: start, to: job.target, within: job.bounds)
         let clock = DispatchTime.now().uptimeNanoseconds
         var last = start
         for step in steps.dropLast() {

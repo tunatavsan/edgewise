@@ -68,8 +68,9 @@ The trackpad fills the centre of the window, as large as the window allows and a
 
   Size sliders and the grips on the large trackpad move the same value, and the drawing follows while you drag. The
   footer has a **Try** button that runs the action, or shows the level for an edge.
-- **Action grid.** **Change** swaps the inspector's body for a grid of large tiles grouped by kind: Media, Sound &
-  light, Windows & spaces, Apps & shortcuts, Keys. It also offers "Do nothing". Choosing a tile applies it and returns
+- **Action grid.** **Change** swaps the inspector's body for a grid of large tiles grouped by kind: Media (with mute),
+  Windows (the window in front, the Dock's overviews, the Spaces), System, Screenshots, and Custom (an app, a
+  Shortcut, keys). It also offers "Do nothing". Choosing a tile applies it and returns
   to the inspector. Esc goes back one step: from the grid to the inspector, then from the inspector to nothing
   selected.
 - **Live strip.** Under the trackpad, laid out to match it: the left edge's level under the left edge (brightness in
@@ -126,8 +127,8 @@ zone light, glyph, tile and finger glow:
 | Sound | `#0A6CDB` | `#4DA3FF` | volume, mute |
 | Light | `#C27C00` | `#FFC247` | brightness |
 | Media | `#D4245A` | `#FF5F8C` | play, skip, previous, next |
-| Switching | `#078C80` | `#38D6C4` | app switcher, Mission Control, desktop, Launchpad |
-| System | `#5A46DF` | `#A392FF` | apps, shortcuts, keys, screenshot, lock |
+| Switching | `#078C80` | `#38D6C4` | app switcher, Mission Control, desktop, Launchpad, Spaces, the window actions |
+| System | `#5A46DF` | `#A392FF` | apps, shortcuts, keys, screenshots, lock, sleep, Spotlight, Notification Center, emoji |
 
 Status colours (positive, caution, critical) are used only for health, attempt chips and result badges. The brand's
 ember from the app icon is left out of the interface on purpose, so it never competes with the category colours.
@@ -201,6 +202,11 @@ What moves, and how:
 - **Live fingers** are not SwiftUI animations. They run on a display link at the screen's rate: a finger appears in
   0.1 s and fades over 0.28 s with a 0.14 s trail; a zone's light rises in 0.06 s and fades over 0.35 s. These are
   linear in time, as light is.
+- **Windows on the desktop.** A window placed by the top edge or by a corner's Fill or center glides 0.5 s on an
+  underdamped spring (`WindowGlide`, 60 steps a second): it starts from rest, arrives in about 0.24 s, passes its
+  place by about 1.7 % of the way at 0.3 s and settles back, ending exactly on its frame at rest. No edge is ever
+  carried past the screen's visible frame (a window going to the left half narrows a little past its place instead).
+  Moving to the next display jumps: a window cannot show across two displays.
 - **Loops.** The gesture illustrations and the target's bloom are loops, not changes, and use an even ease in and
   out.
 - **Reduce Motion.** Every movement becomes a 0.16 s crossfade (`Motion.Curve.animation(reduceMotion:)`, and the

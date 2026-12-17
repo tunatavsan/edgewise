@@ -87,6 +87,34 @@ public enum PlacementGeometry {
         return screens.indices.min { distance(screens[$0]) < distance(screens[$1]) }
     }
 
+    /// The screen after `index` in reading order: left to right, and top to bottom where two share a left edge; after
+    /// the last comes the first again. nil with fewer than two screens.
+    public static func nextScreenIndex(after index: Int, in screens: [CGRect]) -> Int? {
+        guard screens.count > 1, screens.indices.contains(index) else { return nil }
+        let order = screens.indices.sorted { a, b in
+            screens[a].minX != screens[b].minX ? screens[a].minX < screens[b].minX : screens[a].maxY > screens[b].maxY
+        }
+        guard let position = order.firstIndex(of: index) else { return nil }
+        return order[(position + 1) % order.count]
+    }
+
+    /// `frame` carried from the visible frame `source` to the visible frame `destination` with its place and size kept
+    /// in proportion, so a window on the left half of one screen is on the left half of the other. Whole points, and
+    /// inside `destination`: a window that hung off its old screen is pulled onto the new one, and one larger than the
+    /// destination is cut to it.
+    public static func relocated(_ frame: CGRect, from source: CGRect, to destination: CGRect) -> CGRect {
+        guard source.width > 0, source.height > 0 else { return fitted(frame.size, to: destination, in: destination) }
+        let scaleX = destination.width / source.width
+        let scaleY = destination.height / source.height
+        let width = min((frame.width * scaleX).rounded(), destination.width)
+        let height = min((frame.height * scaleY).rounded(), destination.height)
+        let x = (destination.minX + (frame.minX - source.minX) * scaleX).rounded()
+        let y = (destination.minY + (frame.minY - source.minY) * scaleY).rounded()
+        return CGRect(
+            x: min(max(x, destination.minX), destination.maxX - width),
+            y: min(max(y, destination.minY), destination.maxY - height), width: width, height: height)
+    }
+
     /// An AppKit rectangle as the Accessibility API wants it. `primary` is the primary display's frame in AppKit
     /// coordinates: the API measures from that display's top edge, whichever side of it other displays lie.
     public static func accessibilityRect(fromAppKit rect: CGRect, primary: CGRect) -> CGRect {

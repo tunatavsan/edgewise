@@ -52,11 +52,24 @@ public enum Action: Codable, Sendable, Hashable {
     case openApp(bundleID: String)
     case runShortcut(name: String)
     case keyboardShortcut(KeyCombo)
+    // The window in front: the top edge's middle (fill, or back, or centred), the yellow button's minimize, the green
+    // button's full screen, Hide, the red button's close, and the same place on the next display.
+    case fillOrCenterWindow, minimizeWindow, toggleFullScreen, hideApp, closeWindow, moveToNextDisplay
+    // Spaces, by the system's own shortcuts (Control-Left and Control-Right unless changed).
+    case previousSpace, nextSpace
+    // System.
+    case spotlight, notificationCenter, emojiAndSymbols, sleepDisplay
+    /// The system's own shortcuts for a screenshot of an area: Command-Shift-4 saves a file, Control-Command-Shift-4
+    /// copies it. No screen recording permission: the system takes the picture.
+    case screenshotArea, screenshotAreaToClipboard
 
     /// The actions offered in a picker, without the ones that need a value.
     public static let library: [Action] = [
-        .none, .playPause, .nextTrack, .previousTrack, .skipForward, .skipBackward, .muteToggle, .missionControl,
-        .appExpose, .showDesktop, .launchpad, .lockScreen, .screenshot,
+        .none, .playPause, .nextTrack, .previousTrack, .skipForward, .skipBackward, .muteToggle,
+        .fillOrCenterWindow, .minimizeWindow, .toggleFullScreen, .closeWindow, .hideApp, .moveToNextDisplay,
+        .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace,
+        .spotlight, .notificationCenter, .emojiAndSymbols, .lockScreen, .sleepDisplay,
+        .screenshotArea, .screenshotAreaToClipboard, .screenshot,
     ]
 
     public var title: String {
@@ -77,6 +90,20 @@ public enum Action: Codable, Sendable, Hashable {
         case .openApp: "Open app"
         case .runShortcut(let name): "Run “\(name)”"
         case .keyboardShortcut(let combo): "Press \(combo.display)"
+        case .fillOrCenterWindow: "Fill or center window"
+        case .minimizeWindow: "Minimize window"
+        case .toggleFullScreen: "Full screen on or off"
+        case .hideApp: "Hide app"
+        case .closeWindow: "Close window"
+        case .moveToNextDisplay: "Move window to next display"
+        case .previousSpace: "Previous Space"
+        case .nextSpace: "Next Space"
+        case .spotlight: "Spotlight"
+        case .notificationCenter: "Notification Center"
+        case .emojiAndSymbols: "Emoji & Symbols"
+        case .sleepDisplay: "Sleep display"
+        case .screenshotArea: "Screenshot of an area"
+        case .screenshotAreaToClipboard: "Screenshot of an area to the clipboard"
         }
     }
 
@@ -99,13 +126,33 @@ public enum Action: Codable, Sendable, Hashable {
         case .openApp: "app"
         case .runShortcut: "square.2.layers.3d"
         case .keyboardShortcut: "command"
+        case .fillOrCenterWindow: "rectangle.inset.filled"
+        case .minimizeWindow: "dock.arrow.down.rectangle"
+        case .toggleFullScreen: "arrow.up.left.and.arrow.down.right"
+        case .hideApp: "eye.slash"
+        case .closeWindow: "xmark.rectangle"
+        case .moveToNextDisplay: "display.2"
+        case .previousSpace: "rectangle.lefthalf.inset.filled.arrow.left"
+        case .nextSpace: "rectangle.righthalf.inset.filled.arrow.right"
+        case .spotlight: "magnifyingglass"
+        case .notificationCenter: "bell.badge"
+        case .emojiAndSymbols: "face.smiling"
+        case .sleepDisplay: "moon.zzz"
+        case .screenshotArea: "rectangle.dashed"
+        case .screenshotAreaToClipboard: "rectangle.dashed.and.paperclip"
         }
     }
 
-    /// The action posts keyboard events, which macOS allows only with the Accessibility permission.
+    /// The action posts keyboard events or works another app's window or menu bar through the Accessibility API, which
+    /// macOS allows only with the Accessibility permission.
     public var needsAccessibility: Bool {
-        if case .keyboardShortcut = self { return true }
-        return false
+        switch self {
+        case .keyboardShortcut, .fillOrCenterWindow, .minimizeWindow, .toggleFullScreen, .closeWindow,
+            .moveToNextDisplay, .previousSpace, .nextSpace, .spotlight, .notificationCenter, .emojiAndSymbols,
+            .screenshotArea, .screenshotAreaToClipboard:
+            true
+        default: false
+        }
     }
 
     /// The action controls media playback.
