@@ -63,6 +63,28 @@ extension UIFixtures {
         ]
     }
 
+    /// Calibration's taps step at the moment a tap lands: the progress before it and the state after it, for the
+    /// filmstrip of calibration moving on (a chip pops in, the target moves from the left third to the middle).
+    static func advancingTaps(actions: PreviewActions) -> (state: AppState, from: CalibrationProgress) {
+        let steps = CalibrationStep.plan(for: EdgewiseSettings())
+        let index = steps.firstIndex(of: .bottomTaps) ?? 0
+        let outcomes: [CalibrationAttempt.Outcome] = [.hit, .missed(reason: "Too slow for a tap"), .hit, .hit]
+        func progress(_ count: Int, target: CalibrationTarget) -> CalibrationProgress {
+            CalibrationProgress(
+                steps: steps, index: index, target: target, targetIndex: count, targetCount: 9,
+                attempts: outcomes.prefix(count).enumerated().map { offset, outcome in
+                    CalibrationAttempt(
+                        step: .bottomTaps, target: target, outcome: outcome, time: 40_000 + Double(offset) * 1_300)
+                },
+                secondsLeft: nil, sentence: nil)
+        }
+        let from = progress(3, target: .bottomTap(.left))
+        let state = calibrationState(
+            .running(progress(4, target: .bottomTap(.middle))), calibratedAt: nil, touches: [], trackpad: true,
+            actions: actions)
+        return (state, from)
+    }
+
     private static func calibrationState(
         _ phase: CalibrationPhase, calibratedAt: Date?, touches: [LiveTouches.Snapshot], trackpad: Bool,
         actions: PreviewActions

@@ -179,11 +179,13 @@ final class LiveContactsView: NSView {
             // Slides and scrubs are claimed by the engine while they run.
             if track.claimed { used = zone }
         case .bottom, .corner:
-            // A tap stays within 2 mm; a flick, which may start in the tap strip too, moves 9 mm or more sideways.
+            // The strip holds two gestures, told apart by movement alone: a tap stays within 2 mm and selects the
+            // third it landed in; a flick moves 9 mm or more sideways and selects the flick.
             if duration < 350, track.maxTravel <= 2 { used = zone }
             if case .bottom = zone, duration < 450, sideways >= 9 { used = .flick }
         case .flick:
-            if duration < 450, sideways >= 9 { used = zone }
+            // `zone(at:)` never answers the flick: a touch lands in a third of the strip.
+            break
         }
         if let used { onTouchedZone(used) }
     }
@@ -219,14 +221,19 @@ final class LiveContactsView: NSView {
         guard let padLayout else { return }
         var touched = Set<PadZone>()
         if lightsZones {
-            for (_, sprite) in sprites where sprite.lifted == nil {
-                if let zone = padLayout.zone(at: sprite.position), (categories[zone] ?? .none) != .none {
-                    touched.insert(zone)
+            for (id, sprite) in sprites where sprite.lifted == nil {
+                guard var zone = padLayout.zone(at: sprite.position) else { continue }
+                // A finger in the strip that starts moving sideways is flicking: the light spreads along the strip.
+                if case .bottom = zone, let track = tracks[id],
+                    abs(track.last.x - track.start.x) * padLayout.surface.widthMillimetres >= Self.flickLightMillimetres
+                {
+                    zone = .flick
                 }
+                if (categories[zone] ?? .none) != .none { touched.insert(zone) }
             }
         }
         for zone in PadZone.all {
-            guard let rect = padLayout.rects[zone] else { continue }
+            guard let rect = padLayout.reach(of: zone) else { continue }
             let light = zoneLights[zone] ?? makeZoneLight(zone)
             let colour = palette.tints[categories[zone] ?? .none] ?? palette.accent
             light.render(
@@ -236,6 +243,10 @@ final class LiveContactsView: NSView {
                 colour: colour, on: touched.contains(zone), now: now)
         }
     }
+
+    /// Sideways travel in the strip after which a finger's light reads as a flick, millimetres: well before the 9 mm a
+    /// flick needs, so the light answers while the finger moves.
+    private static let flickLightMillimetres = 4.0
 
     private func makeZoneLight(_ zone: PadZone) -> ZoneLight {
         let light = ZoneLight(zone: zone)
@@ -300,8 +311,8 @@ final class LiveContactsView: NSView {
         target = on ? 1 : 0
         let step = lastTime.map { now - $0 } ?? 0
         lastTime = now
-        // Rise within a couple of frames, fall over `zoneFade`.
-        let rate = target > level ? 1 / 0.06 : 1 / Motion.zoneFade
+        // Rise within a few frames, fall over `zoneFade`: linear in time, as light is, at the display's rate.
+        let rate = target > level ? 1 / Motion.zoneRise : 1 / Motion.zoneFade
         level = target > level ? min(target, level + step * rate) : max(target, level - step * rate)
         layer.frame = frame
         layer.colors = [colour.copy(alpha: 0.42) ?? colour, colour.copy(alpha: 0.1) ?? colour]
@@ -379,12 +390,14 @@ final class LiveContactsView: NSView {
         let disc = diameter * scale
         core.bounds = CGRect(x: 0, y: 0, width: disc, height: disc)
         core.position = centre
+        // A lens rather than a blot: the rim is the brightest part and the centre lets the glass (and a zone's word,
+        // drawn above with its halo) show through.
         core.colors = [
-            base.copy(alpha: (tint == nil ? 0.92 : 1) * strength) ?? base,
-            base.copy(alpha: (tint == nil ? 0.7 : 0.85) * strength) ?? base,
+            base.copy(alpha: (tint == nil ? 0.6 : 0.7) * strength) ?? base,
+            base.copy(alpha: (tint == nil ? 0.8 : 0.9) * strength) ?? base,
             base.copy(alpha: 0) ?? base,
         ]
-        core.locations = [0, 0.62, 1]
+        core.locations = [0, 0.6, 1]
         core.opacity = visibility
 
         let glow = disc * (tint == nil ? 2.6 : 3.4)

@@ -2,37 +2,67 @@ import EdgewiseCore
 import SwiftUI
 
 /// Gestures mode: the trackpad, large, with its zones engraved; click a zone (or touch it on the real trackpad) and
-/// the inspector slides in beside it. Under the trackpad, a quiet line of what Edgewise controls right now.
+/// the inspector slides in beside it as the trackpad makes room. Under the trackpad, a quiet line of what Edgewise
+/// controls right now.
 struct GesturesScene: View {
     @Bindable var state: AppState
     @Bindable var navigator: Navigator
     @State private var hovered: PadZone?
+    /// How far the inspector is in, 0...1. Animated on its own, so a panel closed mid-way turns around smoothly.
+    @State private var presence: Double
+    /// The zone the inspector shows: the selection, kept while the panel leaves after the selection is cleared.
+    @State private var shownZone: PadZone?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.motionFrame) private var motionFrame
+
+    init(state: AppState, navigator: Navigator) {
+        self.state = state
+        self.navigator = navigator
+        _presence = State(initialValue: navigator.selection == nil ? 0 : 1)
+        _shownZone = State(initialValue: navigator.selection)
+    }
 
     var body: some View {
+        let presence = shownPresence
         GeometryReader { proxy in
-            let inspectorSpace = navigator.selection == nil ? 0 : Theme.Metrics.inspectorWidth + Theme.Space.two
-            let column = CGSize(width: proxy.size.width - inspectorSpace, height: proxy.size.height)
-            HStack(spacing: 0) {
+            let space = Theme.Metrics.inspectorWidth + Theme.Space.two
+            let column = CGSize(width: proxy.size.width - space * presence, height: proxy.size.height)
+            ZStack(alignment: .topTrailing) {
                 padColumn(column)
                     .frame(width: column.width, height: column.height)
-                if let zone = navigator.selection {
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Under Reduce Motion the trackpad takes its new place at once; only the panel fades.
+                    .transaction(value: presence) { if reduceMotion { $0.animation = nil } }
+                if let zone = motionFrame == nil ? shownZone : navigator.selection {
                     ZoneInspector(state: state, navigator: navigator, zone: zone)
                         .frame(width: Theme.Metrics.inspectorWidth)
                         .padding(.vertical, Theme.Space.two)
                         .padding(.trailing, Theme.Space.two)
-                        .transition(
-                            reduceMotion
-                                ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                        .modifier(PanelPresence(presence: presence, travel: reduceMotion ? 0 : space + Theme.Space.two))
+                        .allowsHitTesting(presence > 0.5)
                 }
             }
         }
-        .background(StudioBackground(focus: UnitPoint(x: navigator.selection == nil ? 0.5 : 0.36, y: 0.42)))
-        .animation(Motion.adaptive(Motion.select, reduceMotion: reduceMotion), value: navigator.selection == nil)
+        .background(StudioBackground(focus: UnitPoint(x: 0.5 - 0.14 * presence, y: 0.42)))
+        .onChange(of: navigator.selection) { _, selection in
+            if let selection { shownZone = selection }
+            withAnimation(Motion.panel.animation(reduceMotion: reduceMotion)) {
+                self.presence = selection == nil ? 0 : 1
+            } completion: {
+                if navigator.selection == nil { shownZone = nil }
+            }
+        }
         .onExitCommand {
             // Escape steps back: out of the action grid first, then out of the zone.
             if navigator.choosing != nil { navigator.choosing = nil } else { navigator.selection = nil }
         }
+    }
+
+    /// The inspector's presence, or in a filmstrip frame of it opening, where it is at that moment.
+    private var shownPresence: Double {
+        guard let motionFrame else { return presence }
+        if case .inspectorOpens = motionFrame.scene { return motionFrame.progress(Motion.panel) }
+        return navigator.selection == nil ? 0 : 1
     }
 
     private var surface: Surface { state.health.trackpad?.surface ?? Theme.Metrics.fallbackSurface }
@@ -57,18 +87,25 @@ struct GesturesScene: View {
                 onDragHandle: { handle, point, ended in drag(handle, to: point, ended: ended) },
                 onHover: { zone in hovered = zone }
             )
-            caption
-                .frame(width: width, height: 56)
+            ZStack {
+                caption
+                    .id(captionKey)
+                    .transition(.swap(distance: 3, reduceMotion: reduceMotion))
+            }
+            .frame(width: width, height: 56)
+            .animation(Motion.hover.animation(reduceMotion: reduceMotion), value: captionKey)
             Spacer(minLength: Theme.Space.two)
             if let problem = state.health.problem {
                 HealthBanner(state: state, problem: problem)
                     .frame(width: width)
                     .padding(.bottom, Theme.Space.two)
+                    .transition(.swap(distance: -10, reduceMotion: reduceMotion))
             }
             LiveStrip(state: state)
                 .frame(width: width)
                 .padding(.bottom, Theme.Space.three)
         }
+        .animation(Motion.panel.animation(reduceMotion: reduceMotion), value: banner)
     }
 
     private func drag(_ handle: PadHandle, to point: CGPoint, ended: Bool) {
@@ -79,6 +116,26 @@ struct GesturesScene: View {
         } else {
             navigator.draft = moved
         }
+    }
+
+    /// Which line the caption shows; a new one swaps in.
+    private var captionKey: String {
+        if !state.settings.enabled { return "off" }
+        if let hovered, hovered != navigator.selection { return "hover.\(hovered.id)" }
+        if let selection = navigator.selection { return selection == .flick || isBottom(selection) ? "strip" : "selected" }
+        return "idle"
+    }
+
+    /// The strip's two gestures in one sentence: where the flick is, said in the same breath as the taps.
+    private var stripSentence: String {
+        let flick = ZoneLook.make(.flick, settings: drawn)
+        guard flick.active else { return "Tap the strip for its three actions. Flicks are off." }
+        return "Tap the strip for its three actions, flick it sideways for \(flick.marks[0].label) and \(flick.marks[1].label)."
+    }
+
+    private func isBottom(_ zone: PadZone) -> Bool {
+        if case .bottom = zone { return true }
+        return false
     }
 
     @ViewBuilder private var caption: some View {
@@ -97,6 +154,11 @@ struct GesturesScene: View {
                 Text(look.summary).foregroundStyle(look.active ? look.category.tint : .secondary)
             }
             .font(Theme.Typeface.bodyStrong)
+        } else if let selection = navigator.selection, selection == .flick || isBottom(selection) {
+            Text("\(stripSentence)\nDrag the grips on the trackpad to resize the strip.")
+                .font(Theme.Typeface.body)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
         } else if navigator.selection != nil {
             Text("Drag the grips on the trackpad to resize the zone.")
                 .font(Theme.Typeface.body)
@@ -138,15 +200,17 @@ private struct LevelReadoutView: View {
     let kind: EdgeAction
     let levels: LevelReadout
     var trailing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Theme.Space.oneAndHalf) {
             if !trailing { badge }
             VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
+                // Digits roll to the new value as the engine moves it.
                 Text(value)
                     .font(Theme.Typeface.readout)
-                    .contentTransition(.numericText())
-                    .animation(Motion.level, value: value)
+                    .contentTransition(.digits(numeric, reduceMotion: reduceMotion))
+                    .animation(Motion.level.animation(reduceMotion: reduceMotion), value: value)
                 Text(caption)
                     .font(Theme.Typeface.caption)
                     .foregroundStyle(.secondary)
@@ -159,6 +223,13 @@ private struct LevelReadoutView: View {
 
     private var badge: some View {
         GlyphBadge(symbol: symbol, tint: kind.category.tint, size: 30)
+            .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: symbol)
+    }
+
+    /// The number shown, so the digits roll the right way.
+    private var numeric: Double {
+        if kind == .volume { return levels.volume ?? 0 }
+        return levels.nits ?? levels.brightness ?? 0
     }
 
     private var symbol: String {
@@ -186,10 +257,29 @@ private struct LevelReadoutView: View {
 
 private struct NowPlayingReadout: View {
     let item: NowPlaying?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Theme.Space.oneAndHalf) {
-            artwork
+            ZStack {
+                artwork
+                    .id(item?.artworkID ?? item?.title ?? "")
+                    .transition(.opacity)
+            }
+            // A new song swaps in: the old words drift up and out, the new rise into place.
+            ZStack(alignment: .leading) {
+                words
+                    .id(item.map { "\($0.title)\u{1F}\($0.artist)" } ?? "")
+                    .transition(.swap(distance: 6, reduceMotion: reduceMotion))
+            }
+            .frame(maxWidth: 220, alignment: .leading)
+        }
+        .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: item?.title)
+        .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: item?.isPlaying)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.map { $0.title.isEmpty ? "Untitled" : $0.title } ?? "Nothing playing")
                     .font(Theme.Typeface.label)
@@ -199,10 +289,8 @@ private struct NowPlayingReadout: View {
                     .font(Theme.Typeface.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .contentTransition(.interpolate)
             }
-            .frame(maxWidth: 220, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private var detail: String {

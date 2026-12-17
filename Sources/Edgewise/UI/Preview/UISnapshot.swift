@@ -3,7 +3,8 @@ import EdgewiseCore
 import SwiftUI
 
 /// Renders the window in each of its modes and states (light and dark) to PNG files, offscreen and with invented
-/// data: `Edgewise --snapshot-ui=<folder>`. Nothing is put on screen.
+/// data: `Edgewise --snapshot-ui=<folder>`. Nothing is put on screen. Motion cannot be seen in a still, so the
+/// window's main motions are also drawn as filmstrips (`filmstrip-*.png`): frames along the change, each with its time.
 ///
 /// Liquid Glass and the window's toolbar are composited by the window server and cannot be captured offscreen, so
 /// snapshots draw flat stand-ins (`isSnapshot`), including a plain title bar with the traffic lights where macOS puts
@@ -43,7 +44,8 @@ import SwiftUI
         shoot("gestures-none", standard, navigator)
         let zones: [(String, PadZone, [LiveTouches.Snapshot], [Look])] = [
             ("gestures-edge", .edge(.right), UIFixtures.slide(.right), Look.allCases),
-            ("gestures-bottom", .bottom(.middle), UIFixtures.rest(at: CGPoint(x: 0.5, y: 0.06)), Look.allCases),
+            // The finger rests beside the word, as a thumb on the strip usually does; `gestures-touch` puts one on it.
+            ("gestures-bottom", .bottom(.middle), UIFixtures.rest(at: CGPoint(x: 0.585, y: 0.06)), Look.allCases),
             ("gestures-flick", .flick, UIFixtures.flick(), [.dark]),
             ("gestures-top", .top, UIFixtures.rest(at: CGPoint(x: 0.5, y: 0.9)), [.dark]),
             ("gestures-corner", .corner(.topLeft), UIFixtures.rest(at: CGPoint(x: 0.04, y: 0.95)), Look.allCases),
@@ -56,6 +58,8 @@ import SwiftUI
         navigator.choosing = .bottomLeftTap
         shoot("gestures-grid", standard, navigator)
         navigator.selection = nil
+        // A finger right on a zone's word: the word stays legible above the finger's light.
+        shoot("gestures-touch", standard, navigator, touches: UIFixtures.rest(at: CGPoint(x: 0.5, y: 0.04)))
 
         let troubled = UIFixtures.state(.problem, actions: actions)
         shoot("gestures-health", troubled, navigator)
@@ -79,17 +83,142 @@ import SwiftUI
         navigator.settingsSection = .general
         shoot("settings-problem", troubled, navigator, looks: [.light])
 
+        // Filmstrips of the main motions.
+        navigator.mode = .gestures
+        navigator.selection = .bottom(.middle)
+        save(
+            filmstrip(
+                "Inspector opening", curves: [("panel", Motion.panel), ("select", Motion.select)],
+                scene: .inspectorOpens, state: standard, navigator: navigator), "filmstrip-inspector-open")
+        navigator.selection = .flick
+        save(
+            filmstrip(
+                "Zone select: right edge to the bottom flick",
+                curves: [("select", Motion.select), ("swap", Motion.swap)], scene: .zoneChanges(from: .edge(.right)),
+                state: standard, navigator: navigator), "filmstrip-zone-select")
+        navigator.selection = nil
+        navigator.mode = .calibrate
+        save(
+            filmstrip(
+                "Mode switch: Gestures to Calibrate", curves: [("mode", Motion.mode)],
+                scene: .modeChanges(from: .gestures), state: standard, navigator: navigator), "filmstrip-mode-switch")
+        let advancing = UIFixtures.advancingTaps(actions: actions)
+        save(
+            filmstrip(
+                "Calibration moving on: a tap lands", curves: [("target", Motion.target), ("swap", Motion.swap),
+                    ("pop", Motion.pop), ("level", Motion.level)],
+                scene: .calibrationAdvances(from: advancing.from), state: advancing.state, navigator: navigator),
+            "filmstrip-calibration-step")
+        save(
+            filmstrip(
+                "The attempt chip popping in, close up",
+                curves: [("pop", Motion.pop), ("level", Motion.level), ("target", Motion.target)],
+                scene: .calibrationAdvances(from: advancing.from), state: advancing.state, navigator: navigator,
+                crop: CGRect(x: 160, y: 560, width: 800, height: 130), cellWidth: 1000, columns: 2),
+            "filmstrip-attempt-chip")
+        navigator.mode = .gestures
+
         return written
+    }
+
+    // MARK: Filmstrips
+
+    /// Eight frames of one motion, evenly spaced from its start until its slowest curve has arrived (within 1 % for
+    /// good), in a grid with the time under each frame and how far the first curve has come. Dark, like the window
+    /// most of the time.
+    private static func filmstrip(
+        _ title: String, curves: [(name: String, curve: Motion.Curve)], scene: MotionFrame.Scene, state: AppState,
+        navigator: Navigator, crop: CGRect? = nil, cellWidth: CGFloat = 1000, columns: Int = 4
+    ) -> NSBitmapImageRep? {
+        let frames = 8
+        let end = curves.map(\.curve.arrivalTime).max() ?? 0.5
+        let step = (end / Double(frames - 1) / 0.01).rounded(.up) * 0.01
+        let times = (0..<frames).map { Double($0) * step }
+        let window = Theme.Metrics.window
+        let area = crop ?? CGRect(origin: .zero, size: window)
+        var shots: [CGImage] = []
+        for time in times {
+            guard
+                let rep = Self.window(
+                    state: state, navigator: navigator, primer: [], look: .dark,
+                    motion: MotionFrame(scene: scene, time: time)),
+                let image = rep.cgImage
+            else { return nil }
+            let scale = CGFloat(rep.pixelsWide) / window.width
+            let pixels = CGRect(x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale)
+            guard let cropped = image.cropping(to: pixels) else { return nil }
+            shots.append(cropped)
+        }
+
+        let margin: CGFloat = 32, gap: CGFloat = 24, label: CGFloat = 44, heading: CGFloat = 96
+        let cell = CGSize(width: cellWidth, height: (cellWidth * area.height / area.width).rounded())
+        let rows = (frames + columns - 1) / columns
+        let size = CGSize(
+            width: margin * 2 + CGFloat(columns) * cell.width + CGFloat(columns - 1) * gap,
+            height: heading + margin + CGFloat(rows) * (cell.height + label) + CGFloat(rows - 1) * gap)
+        guard
+            let sheet = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                bitsPerPixel: 0),
+            let context = NSGraphicsContext(bitmapImageRep: sheet)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSColor(hex: 0x0B0C0E).setFill()
+        CGRect(origin: .zero, size: size).fill()
+        // Drawn top-down: a rectangle `top` points from the top.
+        func flipped(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
+        }
+        let height = size.height
+        func text(_ string: String, at point: CGPoint, points: CGFloat, weight: NSFont.Weight, colour: NSColor) {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: points, weight: weight), .foregroundColor: colour,
+            ]
+            let line = NSAttributedString(string: string, attributes: attributes)
+            line.draw(at: CGPoint(x: point.x, y: height - point.y - line.size().height))
+        }
+        let springs = curves.map {
+            "\($0.name) \(Int(($0.curve.response * 1000).rounded())) ms · damping \($0.curve.damping.formatted(.number.precision(.fractionLength(2))))"
+        }
+        text(title, at: CGPoint(x: margin, y: 26), points: 30, weight: .semibold, colour: NSColor(white: 0.95, alpha: 1))
+        text(
+            "Springs: " + springs.joined(separator: "   ") + "   ·   frames every \(Int((step * 1000).rounded())) ms",
+            at: CGPoint(x: margin, y: 64), points: 19, weight: .regular, colour: NSColor(white: 0.62, alpha: 1))
+        let first = curves.first?.curve ?? Motion.panel
+        for (index, shot) in shots.enumerated() {
+            let column = index % columns, row = index / columns
+            let origin = CGPoint(
+                x: margin + CGFloat(column) * (cell.width + gap), y: heading + CGFloat(row) * (cell.height + label + gap))
+            let frame = flipped(CGRect(origin: origin, size: cell))
+            context.cgContext.interpolationQuality = .high
+            context.cgContext.draw(shot, in: frame)
+            NSColor(white: 1, alpha: 0.12).setStroke()
+            NSBezierPath(rect: frame.insetBy(dx: -0.5, dy: -0.5)).stroke()
+            let time = times[index]
+            let progress = Int((first.progress(at: time) * 100).rounded())
+            text(
+                "\(Int((time * 1000).rounded())) ms", at: CGPoint(x: origin.x, y: origin.y + cell.height + 9), points: 22,
+                weight: .semibold, colour: NSColor(white: 0.92, alpha: 1))
+            text(
+                "\(curves.first?.name ?? "") \(progress) %",
+                at: CGPoint(x: origin.x + 120, y: origin.y + cell.height + 12), points: 18, weight: .regular,
+                colour: NSColor(white: 0.55, alpha: 1))
+        }
+        return sheet
     }
 
     // MARK: Surfaces
 
     private static func window(
-        state: AppState, navigator: Navigator, primer: [LiveTouches.Snapshot], look: Look
+        state: AppState, navigator: Navigator, primer: [LiveTouches.Snapshot], look: Look, motion: MotionFrame? = nil
     ) -> NSBitmapImageRep? {
         let view = SnapshotWindow(state: state, navigator: navigator)
             .environment(\.isSnapshot, true)
             .environment(\.fingerPrimer, primer)
+            .environment(\.motionFrame, motion)
         return capture(view, size: Theme.Metrics.window, look: look)
     }
 

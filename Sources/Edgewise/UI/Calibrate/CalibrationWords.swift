@@ -67,7 +67,7 @@ import SwiftUI
             case .edgeSlide(let edge): return "Slide along the \(edge == .left ? "left" : "right") edge"
             case .bottomTap(.middle): return "Tap the middle of the bottom strip"
             case .bottomTap(let zone): return "Tap the \(zone == .left ? "left" : "right") end of the bottom strip"
-            case .bottomFlick(let direction): return "Flick \(direction == .left ? "left" : "right") along the bottom"
+            case .bottomFlick(let direction): return "Flick \(direction == .left ? "left" : "right") in the bottom strip"
             case .topScrub: return "Rest at the top edge, then slide"
             case .cornerDoubleTap(let corner): return "Double-tap the \(corner == .topLeft ? "top-left" : "top-right") corner"
             }
@@ -88,7 +88,7 @@ import SwiftUI
                 let what = action == .off ? "a level" : "the \(action.title.lowercased())"
                 return "Up or down, starting right at the edge, as you would to change \(what)."
             case .bottomTap: return "One light tap, then lift."
-            case .bottomFlick: return "A short, quick sideways flick, low on the trackpad. Starting in the tap strip is fine."
+            case .bottomFlick: return "A short, quick sideways flick in the bottom strip, the same place as the taps."
             case .topScrub: return "Wait for the tick, then slide sideways. Lift to finish."
             case .cornerDoubleTap: return "Two quick taps, close together."
             }

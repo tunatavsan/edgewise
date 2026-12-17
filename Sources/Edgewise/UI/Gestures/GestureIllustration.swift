@@ -26,8 +26,13 @@ struct GestureIllustration: View {
             let height = proxy.size.height - 24
             let width = height * CGFloat(surface.widthMillimetres / surface.heightMillimetres)
             ZStack {
-                PadSlab(settings: settings, surface: surface, emphasis: [zone: .selected], showsMarks: false)
+                PadSlab(settings: settings, surface: surface)
                     .frame(width: width, height: height)
+                ZoneGlow(
+                    zone: zone, layout: PadLayout(settings: settings, surface: surface), tint: tint,
+                    level: ZoneLevel(select: 1)
+                )
+                .frame(width: width, height: height)
                 if isSnapshot || reduceMotion {
                     finger(at: Self.stillTime(zone), size: CGSize(width: width, height: height), still: true)
                 } else {
@@ -49,7 +54,7 @@ struct GestureIllustration: View {
     private func finger(at t: Double, size: CGSize, still: Bool) -> some View {
         let layout = PadLayout(settings: settings, surface: surface)
         let geometry = PadGeometry(size: size, surface: surface)
-        let rect = geometry.rect(layout.rects[zone] ?? .zero)
+        let rect = geometry.rect(layout.reach(of: zone) ?? .zero)
         let motion = Self.motion(zone, t: t, rect: rect)
         let dot = max(8, geometry.millimetre * 9)
         let ink = colorScheme == .dark ? Color.white : Color(white: 0.15)
@@ -134,7 +139,7 @@ struct GestureIllustration: View {
                 point: CGPoint(x: rect.midX, y: rect.midY), opacity: first || second ? 1 : 0, press: 0.85,
                 ripples: ripples)
         case .flick:
-            // Right, then left.
+            // Inside the strip the taps use, right, then left.
             let right = t < 0.5
             let local = right ? t * 2 : (t - 0.5) * 2
             let travel = ease(min(1, max(0, (local - 0.15) / 0.4)))

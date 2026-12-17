@@ -2,10 +2,17 @@ import EdgewiseCore
 import SwiftUI
 
 /// The result in numbers: how each kind of attempt did under the current settings and under the suggestion, what
-/// would change, and Apply or Discard. A suggestion that does no better offers no Apply.
+/// would change, and Apply or Discard. A suggestion that does no better offers no Apply. The rows arrive one after
+/// another (`Motion.reveal`), so the eye reads down the table as it fills.
 struct CalibrateResult: View {
     let state: AppState
     let result: CalibrationResult
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isSnapshot) private var isSnapshot
+
+    /// The rows are in place: once the result has appeared, and at once in a snapshot, which cannot wait for them.
+    private var shown: Bool { revealed || isSnapshot }
 
     var body: some View {
         ScrollView {
@@ -35,6 +42,7 @@ struct CalibrateResult: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.automatic)
+        .onAppear { revealed = true }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // The decision stays in reach however long the tables are.
             buttons
@@ -60,9 +68,11 @@ struct CalibrateResult: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, Theme.Space.two)
             .padding(.vertical, Theme.Space.one)
-            ForEach(Array(result.rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(result.rows.enumerated()), id: \.offset) { index, row in
                 Divider().opacity(0.5).padding(.leading, Theme.Space.two)
                 ScoreRow(row: row)
+                    .modifier(SwapEffect(role: .arriving, away: shown ? 0 : 1, distance: reduceMotion ? 0 : 8))
+                    .animation(reveal(index), value: shown)
             }
         }
         .well(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -77,7 +87,7 @@ struct CalibrateResult: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, Theme.Space.two)
                 .padding(.vertical, Theme.Space.one)
-            ForEach(Array(result.changes.enumerated()), id: \.offset) { _, change in
+            ForEach(Array(result.changes.enumerated()), id: \.offset) { index, change in
                 Divider().opacity(0.5).padding(.leading, Theme.Space.two)
                 HStack(spacing: Theme.Space.one) {
                     Text(change.name).font(Theme.Typeface.body)
@@ -90,9 +100,16 @@ struct CalibrateResult: View {
                 .padding(.horizontal, Theme.Space.two)
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
+                .modifier(SwapEffect(role: .arriving, away: shown ? 0 : 1, distance: reduceMotion ? 0 : 8))
+                .animation(reveal(result.rows.count + index), value: shown)
             }
         }
         .well(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+    }
+
+    /// The `index`th row's arrival: the reveal spring, a beat after the row above.
+    private func reveal(_ index: Int) -> Animation {
+        reduceMotion ? Motion.crossfade : Motion.reveal.animation.delay(Double(index) * Motion.revealStagger)
     }
 
     @ViewBuilder private var buttons: some View {

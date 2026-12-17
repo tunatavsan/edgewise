@@ -157,29 +157,6 @@ enum ActionCategory: CaseIterable, Hashable, Sendable {
     }
 }
 
-// MARK: - Motion
-
-/// Motion says what changed and gets out of the way: springs that keep their velocity when retargeted, and plain
-/// fades when Reduce Motion is on.
-enum Motion {
-    /// A zone being selected, the inspector arriving, a mode changing.
-    static let select = Animation.spring(duration: 0.34, bounce: 0.16)
-    /// Toggled states, hover, values moving.
-    static let quick = Animation.snappy(duration: 0.2)
-    /// A level following the engine.
-    static let level = Animation.smooth(duration: 0.18)
-    /// Fingers in the live drawing, seconds.
-    static let fingerAppear: Double = 0.1
-    static let fingerFade: Double = 0.28
-    static let fingerTrail: Double = 0.14
-    /// A zone's light after the finger leaves it, seconds.
-    static let zoneFade: Double = 0.35
-
-    static func adaptive(_ animation: Animation, reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.15) : animation
-    }
-}
-
 // MARK: - Environment
 
 extension EnvironmentValues {

@@ -39,7 +39,7 @@ enum PadZone: Hashable, Sendable, Identifiable {
         switch self {
         case .edge: "Slide up or down along the edge"
         case .bottom: "Tap once in the bottom strip"
-        case .flick: "Flick sideways, low on the trackpad"
+        case .flick: "Flick sideways in the bottom strip"
         case .top: "Rest a finger until it ticks, then slide"
         case .corner: "Double-tap the corner"
         }
@@ -52,7 +52,7 @@ enum PadZone: Hashable, Sendable, Identifiable {
         case .bottom(.left): [.stripHeight, .middleLeft]
         case .bottom(.right): [.stripHeight, .middleRight]
         case .bottom(.middle): [.stripHeight, .middleLeft, .middleRight]
-        case .flick: [.flickZone]
+        case .flick: [.stripHeight]
         case .top: [.topBand]
         case .corner(let corner): [corner == .topLeft ? .cornerLeft : .cornerRight]
         }
@@ -61,7 +61,7 @@ enum PadZone: Hashable, Sendable, Identifiable {
 
 /// A boundary the user can drag on the trackpad.
 enum PadHandle: Hashable, Sendable, CaseIterable {
-    case stripHeight, flickZone, topBand, middleLeft, middleRight, cornerLeft, cornerRight, edgeLeft, edgeRight
+    case stripHeight, topBand, middleLeft, middleRight, cornerLeft, cornerRight, edgeLeft, edgeRight
 
     /// Drags up and down (false: sideways). Corners move along their diagonal and report as vertical.
     var isVertical: Bool {
@@ -73,18 +73,24 @@ enum PadHandle: Hashable, Sendable, CaseIterable {
 }
 
 /// Where every zone lies, worked out from the settings. Normalised like the touch data: 0...1 across, 0 at the bottom
-/// edge and 1 at the top. Zones never overlap: the side edge bands run between the flick zone and the top strip,
-/// which is the part of the edge only a slide uses.
+/// edge and 1 at the top.
+///
+/// The bottom strip is one place with two gestures: a tap acts by the third it lands in, a sideways flick anywhere in
+/// it acts by its direction (a tap moves at most 2 mm, a flick 9 mm or more). So the glass has no zone of the flick's
+/// own: `rects` holds the places a touch can land, and the flick reaches over the whole strip. The side edge bands run
+/// from the strip's top to the top strip, the part of the edge only a slide uses.
 struct PadLayout: Equatable {
     let surface: Surface
+    /// The places a touch can land; never overlapping. The flick has none of its own.
     let rects: [PadZone: CGRect]
     let handles: [PadHandle: CGPoint]
+    /// Where the flick is drawn and pointed at: the strip's two ends, `flickEndMillimetres` wide.
+    let flickEnds: [SwipeDirection: CGRect]
 
     init(settings: EdgewiseSettings, surface: Surface) {
         self.surface = surface
         let bottom = settings.bottom
         let strip = bottom.stripHeight
-        let flick = max(bottom.stripHeight, strip)
         let side = (1 - bottom.middleWidth) / 2
         let cornerWidth = settings.corners.sizeMillimetres / surface.widthMillimetres
         let cornerHeight = settings.corners.sizeMillimetres / surface.heightMillimetres
@@ -96,18 +102,21 @@ struct PadLayout: Equatable {
         rects[.bottom(.left)] = CGRect(x: 0, y: 0, width: side, height: strip)
         rects[.bottom(.middle)] = CGRect(x: side, y: 0, width: 1 - 2 * side, height: strip)
         rects[.bottom(.right)] = CGRect(x: 1 - side, y: 0, width: side, height: strip)
-        rects[.flick] = CGRect(x: 0, y: strip, width: 1, height: flick - strip)
         rects[.top] = CGRect(x: cornerWidth, y: 1 - topBand, width: 1 - 2 * cornerWidth, height: topBand)
         rects[.corner(.topLeft)] = CGRect(x: 0, y: 1 - cornerHeight, width: cornerWidth, height: cornerHeight)
         rects[.corner(.topRight)] = CGRect(
             x: 1 - cornerWidth, y: 1 - cornerHeight, width: cornerWidth, height: cornerHeight)
-        rects[.edge(.left)] = CGRect(x: 0, y: flick, width: band, height: max(0, edgeTop - flick))
-        rects[.edge(.right)] = CGRect(x: 1 - band, y: flick, width: band, height: max(0, edgeTop - flick))
+        rects[.edge(.left)] = CGRect(x: 0, y: strip, width: band, height: max(0, edgeTop - strip))
+        rects[.edge(.right)] = CGRect(x: 1 - band, y: strip, width: band, height: max(0, edgeTop - strip))
         self.rects = rects
-        let edgeMiddle = (flick + edgeTop) / 2
+        let end = min(side, Self.flickEndMillimetres / surface.widthMillimetres)
+        flickEnds = [
+            .left: CGRect(x: 0, y: 0, width: end, height: strip),
+            .right: CGRect(x: 1 - end, y: 0, width: end, height: strip),
+        ]
+        let edgeMiddle = (strip + edgeTop) / 2
         handles = [
             .stripHeight: CGPoint(x: 0.5, y: strip),
-            .flickZone: CGPoint(x: 0.5, y: flick),
             .topBand: CGPoint(x: 0.5, y: 1 - topBand),
             .middleLeft: CGPoint(x: side, y: strip / 2),
             .middleRight: CGPoint(x: 1 - side, y: strip / 2),
@@ -118,17 +127,28 @@ struct PadLayout: Equatable {
         ]
     }
 
-    /// Where a zone answers, which can be more than the part of the glass that is its alone: a flick may start
-    /// anywhere below the flick zone's top edge, the tap strip included (a tap and a flick differ by movement only).
-    func reach(of zone: PadZone) -> CGRect? {
-        guard let rect = rects[zone] else { return nil }
-        if zone == .flick { return CGRect(x: 0, y: 0, width: 1, height: rect.maxY) }
-        return rect
+    /// The whole bottom strip, where taps land and flicks start.
+    var strip: CGRect {
+        let height = rects[.bottom(.middle)]?.height ?? 0
+        return CGRect(x: 0, y: 0, width: 1, height: height)
     }
 
-    /// The zone under a normalised point, if any.
+    /// Where a zone answers: its own place, or for the flick the whole strip it shares with the taps.
+    func reach(of zone: PadZone) -> CGRect? {
+        zone == .flick ? strip : rects[zone]
+    }
+
+    /// The place a touch at a normalised point lands in, if any. Never the flick: a touch in the strip lands in a
+    /// tap's third, and only its movement makes it a flick.
     func zone(at point: CGPoint) -> PadZone? {
         PadZone.all.first { rects[$0]?.contains(point) == true }
+    }
+
+    /// The zone the pointer is over in the window: as `zone(at:)`, except that the flick's marks at the strip's ends
+    /// stand for the flick.
+    func pointerZone(at point: CGPoint) -> PadZone? {
+        if flickEnds.values.contains(where: { $0.contains(point) }) { return .flick }
+        return zone(at: point)
     }
 
     /// The boundary lines between zones, normalised, without the pad's own outline: what is engraved on the glass.
@@ -172,14 +192,14 @@ struct PadLayout: Equatable {
 
     // MARK: - Dragging boundaries
 
-    /// The smallest gap kept between two boundaries, as a share of the pad height, so no zone collapses.
-    static let minimumGap = 0.05
-    /// Room the side edges keep between the flick zone and the top strip.
+    /// Room the side edges keep between the bottom strip and the top strip.
     static let minimumEdgeRun = 0.15
     /// Boundaries land on half millimetres, so the readouts stay clean.
     static let snapMillimetres = 0.5
     /// The edge band's range, as the settings clamp it.
     static let edgeBandRange = 0.03...0.2
+    /// How much of each end of the strip carries the flick's mark, millimetres: about a fingertip.
+    static let flickEndMillimetres = 11.0
 
     /// `settings` with `handle` moved to `point` (normalised), clamped to the setting's range and to its neighbours.
     static func moving(_ handle: PadHandle, to point: CGPoint, in settings: EdgewiseSettings, surface: Surface)
@@ -200,11 +220,7 @@ struct PadLayout: Equatable {
         case .stripHeight:
             settings.bottom.stripHeight = clamp(
                 snap(Double(point.y), height), BottomSettings.stripHeightRange,
-                upper: settings.bottom.stripHeight - minimumGap)
-        case .flickZone:
-            settings.bottom.stripHeight = clamp(
-                snap(Double(point.y), height), BottomSettings.stripHeightRange,
-                upper: 1 - settings.top.band - minimumEdgeRun, lower: settings.bottom.stripHeight + minimumGap)
+                upper: 1 - settings.top.band - minimumEdgeRun)
         case .topBand:
             settings.top.band = clamp(
                 snap(1 - Double(point.y), height), TopSettings.bandRange,
@@ -229,7 +245,6 @@ struct PadLayout: Equatable {
     static func millimetres(of handle: PadHandle, in settings: EdgewiseSettings, surface: Surface) -> Double {
         switch handle {
         case .stripHeight: settings.bottom.stripHeight * surface.heightMillimetres
-        case .flickZone: settings.bottom.stripHeight * surface.heightMillimetres
         case .topBand: settings.top.band * surface.heightMillimetres
         case .middleLeft, .middleRight: settings.bottom.middleWidth * surface.widthMillimetres
         case .cornerLeft, .cornerRight: settings.corners.sizeMillimetres
@@ -244,7 +259,7 @@ struct PadLayout: Equatable {
         let height = surface.heightMillimetres, width = surface.widthMillimetres
         let point: CGPoint
         switch handle {
-        case .stripHeight, .flickZone: point = CGPoint(x: 0.5, y: millimetres / height)
+        case .stripHeight: point = CGPoint(x: 0.5, y: millimetres / height)
         case .topBand: point = CGPoint(x: 0.5, y: 1 - millimetres / height)
         case .middleLeft: point = CGPoint(x: (1 - millimetres / width) / 2, y: 0)
         case .middleRight: point = CGPoint(x: 1 - (1 - millimetres / width) / 2, y: 0)
@@ -262,8 +277,6 @@ struct PadLayout: Equatable {
         switch handle {
         case .stripHeight:
             return BottomSettings.stripHeightRange.lowerBound * height...BottomSettings.stripHeightRange.upperBound * height
-        case .flickZone:
-            return BottomSettings.stripHeightRange.lowerBound * height...BottomSettings.stripHeightRange.upperBound * height
         case .topBand: return TopSettings.bandRange.lowerBound * height...TopSettings.bandRange.upperBound * height
         case .middleLeft, .middleRight:
             return BottomSettings.middleWidthRange.lowerBound * width...BottomSettings.middleWidthRange.upperBound * width
@@ -275,7 +288,6 @@ struct PadLayout: Equatable {
     static func label(of handle: PadHandle) -> String {
         switch handle {
         case .stripHeight: "Strip height"
-        case .flickZone: "Flick zone height"
         case .topBand: "Strip height"
         case .middleLeft, .middleRight: "Middle width"
         case .cornerLeft, .cornerRight: "Corner size"

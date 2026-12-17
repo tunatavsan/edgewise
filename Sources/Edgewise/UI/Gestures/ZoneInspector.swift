@@ -2,8 +2,42 @@ import EdgewiseCore
 import SwiftUI
 
 /// Everything about one zone, beside the trackpad: what the gesture is, what it does, how it feels and how big it
-/// is, and a button to try it. A glass panel over the canvas.
+/// is, and a button to try it. A glass panel over the canvas. Moving to another zone swaps the page in place
+/// (`Motion.swap`); the action grid pushes in from the side (`Motion.push`).
 struct ZoneInspector: View {
+    @Bindable var state: AppState
+    @Bindable var navigator: Navigator
+    let zone: PadZone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.motionFrame) private var motionFrame
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+        ZStack(alignment: .top) {
+            if let motionFrame, case .zoneChanges(let from) = motionFrame.scene {
+                // A filmstrip frame: both pages where the swap has them at that moment.
+                let away = motionFrame.progress(Motion.swap)
+                ZonePage(state: state, navigator: navigator, zone: from)
+                    .modifier(SwapEffect(role: .leaving, away: away, distance: Self.swapDistance))
+                ZonePage(state: state, navigator: navigator, zone: zone)
+                    .modifier(SwapEffect(role: .arriving, away: 1 - away, distance: Self.swapDistance))
+            } else {
+                ZonePage(state: state, navigator: navigator, zone: zone)
+                    .id(zone)
+                    .transition(.swap(distance: Self.swapDistance, reduceMotion: reduceMotion))
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .edgewiseGlass(in: shape)
+        .clipShape(shape)
+        .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: zone)
+    }
+
+    private static let swapDistance: CGFloat = 10
+}
+
+/// One zone's page in the inspector.
+private struct ZonePage: View {
     @Bindable var state: AppState
     @Bindable var navigator: Navigator
     let zone: PadZone
@@ -11,37 +45,39 @@ struct ZoneInspector: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             header
-            if let trigger = navigator.choosing {
-                ActionGrid(state: state, trigger: trigger, title: title(of: trigger)) {
-                    navigator.choosing = nil
-                }
-                .transition(.opacity)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.three) {
-                        GestureIllustration(zone: zone, settings: drawn, surface: surface)
-                            .frame(height: 124)
-                            .frame(maxWidth: .infinity)
-                            .well(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                        actionSection
-                        feelSection
-                        sizeSection
+            ZStack(alignment: .top) {
+                if let trigger = navigator.choosing {
+                    ActionGrid(state: state, trigger: trigger, title: title(of: trigger)) {
+                        navigator.choosing = nil
                     }
-                    .padding(.horizontal, Theme.Space.two)
-                    .padding(.bottom, Theme.Space.two)
+                    .transition(.push(from: .trailing, reduceMotion: reduceMotion))
+                } else {
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Theme.Space.three) {
+                                GestureIllustration(zone: zone, settings: drawn, surface: surface)
+                                    .frame(height: 124)
+                                    .frame(maxWidth: .infinity)
+                                    .well(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                                actionSection
+                                feelSection
+                                sizeSection
+                            }
+                            .padding(.horizontal, Theme.Space.two)
+                            .padding(.bottom, Theme.Space.two)
+                        }
+                        .scrollIndicators(.automatic)
+                        footer
+                    }
+                    .transition(.push(from: .leading, reduceMotion: reduceMotion))
                 }
-                .scrollIndicators(.automatic)
-                .transition(.opacity)
-                footer
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .clipped()
         }
-        .edgewiseGlass(in: shape)
-        .clipShape(shape)
-        .animation(Motion.adaptive(Motion.select, reduceMotion: reduceMotion), value: navigator.choosing)
-        .id(zone)
+        .animation(Motion.push.animation(reduceMotion: reduceMotion), value: navigator.choosing)
     }
 
     private var surface: Surface { state.health.trackpad?.surface ?? Theme.Metrics.fallbackSurface }
@@ -118,6 +154,13 @@ struct ZoneInspector: View {
                 SwitchRow(title: "Taps in the bottom strip", detail: "All three zones", isOn: $state.settings.bottom.taps)
                     .padding(.top, Theme.Space.half)
                 needsAccessibilityNote(for: [bottom.trigger])
+                // The strip's other gesture lives in the same place: say so, one click away.
+                GroupLabel("Also in this strip").padding(.top, Theme.Space.oneAndHalf)
+                let flick = ZoneLook.make(.flick, settings: drawn)
+                SiblingRow(
+                    symbol: "arrow.left.and.right", title: "Flick sideways", detail: flick.summary,
+                    tint: flick.active ? flick.category.tint : ActionCategory.none.tint
+                ) { navigator.selection = .flick }
             case .flick:
                 GroupLabel("Actions")
                 ActionRow(state: state, trigger: .bottomFlickLeft, label: "Flick left") {
@@ -128,9 +171,19 @@ struct ZoneInspector: View {
                     navigator.choosing = .bottomFlickRight
                 }
                 .disabled(!state.settings.bottom.flicks)
-                SwitchRow(title: "Flicks", isOn: $state.settings.bottom.flicks)
-                    .padding(.top, Theme.Space.half)
+                SwitchRow(
+                    title: "Flicks in the bottom strip", detail: "A flick moves sideways; a tap stays put.",
+                    isOn: $state.settings.bottom.flicks
+                )
+                .padding(.top, Theme.Space.half)
                 needsAccessibilityNote(for: [.bottomFlickLeft, .bottomFlickRight])
+                GroupLabel("Also in this strip").padding(.top, Theme.Space.oneAndHalf)
+                SiblingRow(
+                    symbol: "hand.tap", title: "Tap once",
+                    detail: BottomZone.allCases.map { ZoneLook.make(.bottom($0), settings: drawn).marks[0].label }
+                        .joined(separator: " · "),
+                    tint: tapTint
+                ) { navigator.selection = .bottom(.middle) }
             case .corner(let corner):
                 GroupLabel("Action")
                 ActionRow(state: state, trigger: corner.trigger, label: nil) { navigator.choosing = corner.trigger }
@@ -140,6 +193,12 @@ struct ZoneInspector: View {
                 needsAccessibilityNote(for: [corner.trigger])
             }
         }
+    }
+
+    /// The taps' hue: the first third that does something.
+    private var tapTint: Color {
+        let looks = BottomZone.allCases.map { ZoneLook.make(.bottom($0), settings: drawn) }
+        return looks.first(where: \.active)?.category.tint ?? ActionCategory.none.tint
     }
 
     @ViewBuilder private func needsAccessibilityNote(for triggers: [Trigger]) -> some View {
@@ -226,7 +285,7 @@ struct ZoneInspector: View {
     private var sizeTitle: String {
         switch zone {
         case .edge: "Size · both edges"
-        case .bottom: "Size · all three zones"
+        case .bottom, .flick: "Size · the whole strip"
         case .corner: "Size · both corners"
         default: "Size"
         }
@@ -314,6 +373,46 @@ struct ZoneInspector: View {
     }
 }
 
+/// The strip's other gesture, as a row that selects it.
+private struct SiblingRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let tint: Color
+    let open: () -> Void
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
+        Button(action: open) {
+            HStack(spacing: Theme.Space.oneAndHalf) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Theme.Typeface.label)
+                    Text(detail).font(Theme.Typeface.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: Theme.Space.one)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, Theme.Space.oneAndHalf)
+            .padding(.vertical, 10)
+            .well(in: shape, hover: hovering)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover.animation(reduceMotion: reduceMotion), value: hovering)
+        .accessibilityLabel("\(title): \(detail)")
+        .accessibilityHint("Shows it in the inspector")
+    }
+}
+
 /// The action a trigger does, as one row that opens the action grid.
 private struct ActionRow: View {
     let state: AppState
@@ -322,6 +421,7 @@ private struct ActionRow: View {
     let open: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let action = state.settings.bindings[trigger]
@@ -361,6 +461,7 @@ private struct ActionRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .animation(Motion.hover.animation(reduceMotion: reduceMotion), value: hovering)
         .accessibilityLabel("\(label ?? trigger.title): \(ActionStyle.title(action, skipSeconds: skip))")
         .accessibilityHint("Opens the list of actions")
     }

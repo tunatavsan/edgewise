@@ -8,6 +8,7 @@ struct SettingsScene: View {
     @Bindable var state: AppState
     @Bindable var navigator: Navigator
     @State private var confirmingReset = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -37,7 +38,8 @@ struct SettingsScene: View {
     private func jump(_ reader: ScrollViewProxy, animated: Bool) {
         guard let section = navigator.settingsSection else { return }
         if animated {
-            withAnimation(Motion.select) { reader.scrollTo(section, anchor: .top) }
+            // The scroll shows where the section is; under Reduce Motion it simply goes there.
+            withAnimation(reduceMotion ? nil : Motion.panel.animation) { reader.scrollTo(section, anchor: .top) }
         } else {
             reader.scrollTo(section, anchor: .top)
         }

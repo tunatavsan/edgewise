@@ -2,46 +2,47 @@ import AppKit
 import EdgewiseCore
 import SwiftUI
 
-/// How strongly a zone is shown on the glass.
-enum ZoneEmphasis: Equatable {
-    /// The pointer is over it.
-    case hover
-    /// It is selected in the inspector.
-    case selected
-    /// Calibration asks for it.
-    case target
+/// How strongly a zone shows on the glass, in two parts that each move on their own curve: the pointer over it
+/// (`Motion.hover`) and its selection (`Motion.select`). 0 is not at all. Calibration's target is a light of its own
+/// that glides from zone to zone (`PadView`'s `TargetPulse`).
+struct ZoneLevel: Equatable {
+    var hover: Double = 0
+    var select: Double = 0
+
+    var data: AnimatablePair<Double, Double> {
+        get { AnimatablePair(hover, select) }
+        set {
+            hover = newValue.first
+            select = newValue.second
+        }
+    }
+
+    /// The stronger part: how far the zone's mark has turned to its hue.
+    var emphasis: Double { min(1, max(hover, select)) }
+    var isZero: Bool { hover < 0.001 && select < 0.001 }
 }
 
 /// The trackpad, drawn to scale as the object it is: a slab of glass in an aluminium chamfer, with the zones engraved
-/// as hairlines and etched marks. Colour appears only where a zone is hovered, selected or asked for; a finger's light
-/// comes from `LiveContacts` on top.
+/// as hairlines. A zone's light (`ZoneGlow`) and its etched mark (`ZoneMark`) are layers of their own, so each can
+/// move on its own curve, and so the marks can sit above the live fingers and stay legible under them.
 ///
 /// All geometry follows the real surface: the glass's corner radius and the chamfer are millimetres, so a Magic
 /// Trackpad and a MacBook trackpad look like themselves.
 struct PadSlab: View {
     let settings: EdgewiseSettings
     let surface: Surface
-    var emphasis: [PadZone: ZoneEmphasis] = [:]
-    /// Etched marks (glyphs and words) on the zones.
-    var showsMarks = true
-    /// Edgewise is off: the glass stays, the marks fade.
-    var dimmed = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let layout = PadLayout(settings: settings, surface: surface)
-        let looks = Dictionary(uniqueKeysWithValues: PadZone.all.map { ($0, ZoneLook.make($0, settings: settings)) })
         let ink = Ink(dark: colorScheme == .dark, increased: contrast == .increased)
         Canvas(rendersAsynchronously: false) { context, size in
             let geometry = PadGeometry(size: size, surface: surface)
             drawBody(&context, geometry, ink)
             var glass = context
             glass.clip(to: geometry.glassPath)
-            drawLights(&glass, geometry, layout, looks)
             drawEngraving(&glass, geometry, layout, ink)
-            drawOutlines(&glass, geometry, layout, looks)
-            if showsMarks { drawMarks(&glass, geometry, layout, looks, ink) }
         }
         .background {
             // Depth: a tight contact shadow and a wide soft one, as from an overhead light.
@@ -92,40 +93,6 @@ struct PadSlab: View {
             geometry.glassPath.offsetBy(dx: 0, dy: -0.75), with: .color(ink.innerLight), lineWidth: 1)
     }
 
-    // MARK: Zones
-
-    private func drawLights(
-        _ context: inout GraphicsContext, _ geometry: PadGeometry, _ layout: PadLayout, _ looks: [PadZone: ZoneLook]
-    ) {
-        for (zone, emphasis) in emphasis {
-            guard let rect = layout.reach(of: zone), let look = looks[zone], !dimmed else { continue }
-            let tint = look.active ? look.category.tint : ActionCategory.none.tint
-            let frame = geometry.rect(rect)
-            let strength: Double =
-                switch emphasis {
-                case .hover: 0.14
-                case .selected: 0.3
-                case .target: 0.36
-                }
-            let (start, end) = lightDirection(zone, frame)
-            context.fill(
-                Path(frame),
-                with: .linearGradient(
-                    Gradient(colors: [tint.opacity(strength), tint.opacity(strength * 0.3)]), startPoint: start,
-                    endPoint: end))
-        }
-    }
-
-    /// Light rises from the pad's own edge into the zone.
-    private func lightDirection(_ zone: PadZone, _ frame: CGRect) -> (CGPoint, CGPoint) {
-        switch zone {
-        case .edge(.left): (CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY))
-        case .edge(.right): (CGPoint(x: frame.maxX, y: frame.midY), CGPoint(x: frame.minX, y: frame.midY))
-        case .top, .corner: (CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY))
-        default: (CGPoint(x: frame.midX, y: frame.maxY), CGPoint(x: frame.midX, y: frame.minY))
-        }
-    }
-
     private func drawEngraving(_ context: inout GraphicsContext, _ geometry: PadGeometry, _ layout: PadLayout, _ ink: Ink) {
         var path = Path()
         for (a, b) in layout.engraving {
@@ -136,101 +103,196 @@ struct PadSlab: View {
         context.stroke(path.offsetBy(dx: 0, dy: 0.8), with: .color(ink.engraveLight), lineWidth: 1)
         context.stroke(path, with: .color(ink.engraveDark), lineWidth: 1)
     }
+}
 
-    private func drawOutlines(
-        _ context: inout GraphicsContext, _ geometry: PadGeometry, _ layout: PadLayout, _ looks: [PadZone: ZoneLook]
-    ) {
-        guard !dimmed else { return }
-        for (zone, emphasis) in emphasis {
-            guard let rect = layout.reach(of: zone), let look = looks[zone] else { continue }
-            let tint = look.active ? look.category.tint : ActionCategory.none.tint
+/// A zone's light on the glass: its hue rising from the pad's edge into the zone, and its engraved outline lit, as
+/// strongly as its `level`. Drawn over the slab and under the fingers.
+struct ZoneGlow: View, Animatable {
+    let zone: PadZone
+    let layout: PadLayout
+    let tint: Color
+    var level: ZoneLevel
+
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
+        get { level.data }
+        set { level.data = newValue }
+    }
+
+    var body: some View {
+        Canvas(rendersAsynchronously: false) { context, size in
+            guard !level.isZero, let rect = layout.reach(of: zone) else { return }
+            let geometry = PadGeometry(size: size, surface: layout.surface)
+            context.clip(to: geometry.glassPath)
+            let frame = geometry.rect(rect)
+            let strength = max(0.14 * level.hover, 0.3 * level.select)
+            let (start, end) = Self.lightDirection(zone, frame)
+            context.fill(
+                Path(frame),
+                with: .linearGradient(
+                    Gradient(colors: [tint.opacity(strength), tint.opacity(strength * 0.3)]), startPoint: start,
+                    endPoint: end))
             var path = Path()
             for (a, b) in PadLayout.sides(of: rect) {
                 path.move(to: geometry.point(a))
                 path.addLine(to: geometry.point(b))
             }
-            // The groove lights up: a soft bloom along it, then a fine bright line in it.
-            let opacity: Double = emphasis == .hover ? 0.5 : 0.95
-            if emphasis != .hover {
+            // The groove lights up: a soft bloom along it once the zone is chosen, then a fine bright line in it.
+            let chosen = min(1, level.select)
+            if chosen > 0.01 {
                 context.drawLayer { glow in
                     glow.addFilter(.blur(radius: 3))
-                    glow.stroke(path, with: .color(tint.opacity(0.55)), lineWidth: 3)
+                    glow.stroke(path, with: .color(tint.opacity(0.55 * chosen)), lineWidth: 3)
                 }
             }
-            context.stroke(path, with: .color(tint.opacity(opacity)), lineWidth: 1)
+            let line = min(0.95, max(0.5 * level.hover, 0.95 * chosen))
+            context.stroke(path, with: .color(tint.opacity(line)), lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Light rises from the pad's own edge into the zone.
+    private static func lightDirection(_ zone: PadZone, _ frame: CGRect) -> (CGPoint, CGPoint) {
+        switch zone {
+        case .edge(.left): (CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY))
+        case .edge(.right): (CGPoint(x: frame.maxX, y: frame.midY), CGPoint(x: frame.minX, y: frame.midY))
+        case .top, .corner: (CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY))
+        default: (CGPoint(x: frame.midX, y: frame.maxY), CGPoint(x: frame.midX, y: frame.minY))
+        }
+    }
+}
+
+/// A zone's etched mark: its glyph, and in the strip and the top its word, turning to the zone's hue as it is
+/// emphasised. Drawn above the live fingers with a halo of the glass's own colour, so a finger resting on a word never
+/// hides it.
+///
+/// The bottom strip carries both of its gestures: each third its tap's glyph and word, and at the strip's two ends the
+/// flick's, with a chevron pointing the way the finger goes.
+struct ZoneMark: View, Animatable {
+    let zone: PadZone
+    let layout: PadLayout
+    let look: ZoneLook
+    var level: ZoneLevel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
+        get { level.data }
+        set { level.data = newValue }
+    }
+
+    var body: some View {
+        let ink = Ink(dark: colorScheme == .dark, increased: contrast == .increased)
+        Canvas(rendersAsynchronously: false) { context, size in
+            let geometry = PadGeometry(size: size, surface: layout.surface)
+            context.clip(to: geometry.glassPath)
+            // The halo: the glass's own colour close around every stroke, so the mark reads over a finger's light.
+            context.addFilter(.shadow(color: ink.halo, radius: 2.2))
+            context.addFilter(.shadow(color: ink.halo.opacity(0.6), radius: 5))
+            draw(&context, geometry, ink)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ context: inout GraphicsContext, _ geometry: PadGeometry, _ ink: Ink) {
+        let unit = geometry.millimetre
+        let glyphSize = Self.glyphSize(unit)
+        let labelSize = min(max(unit * 2.15, 9.5), 12)
+        let emphasis = look.active ? level.emphasis : 0
+        let colour = (look.active ? ink.mark : ink.markOff).mix(with: look.category.tint, by: emphasis)
+        let labelColour = (look.active ? ink.label : ink.markOff).mix(with: look.category.tint, by: emphasis)
+
+        func glyph(_ symbol: String, _ colour: Color) -> GraphicsContext.ResolvedImage {
+            var image = context.resolve(Image(systemName: symbol))
+            image.shading = .color(colour)
+            return image
+        }
+        func label(_ text: String) -> GraphicsContext.ResolvedText {
+            context.resolve(Text(text).font(.system(size: labelSize, weight: .medium)).foregroundStyle(labelColour))
+        }
+        func draw(_ image: GraphicsContext.ResolvedImage, at point: CGPoint, size: CGFloat) {
+            let natural = image.size
+            let scale = size / max(natural.width, natural.height, 1)
+            let drawn = CGSize(width: natural.width * scale, height: natural.height * scale)
+            context.draw(
+                image, in: CGRect(x: point.x - drawn.width / 2, y: point.y - drawn.height / 2, width: drawn.width, height: drawn.height))
+        }
+
+        switch zone {
+        case .edge, .corner:
+            guard let rect = layout.rects[zone] else { return }
+            let frame = geometry.rect(rect)
+            draw(glyph(look.marks[0].symbol, colour), at: CGPoint(x: frame.midX, y: frame.midY), size: glyphSize)
+        case .bottom(let third):
+            guard let rect = layout.rects[zone], rect.height > 0 else { return }
+            let frame = geometry.rect(rect)
+            let text = label(look.marks[0].label)
+            let stacked = frame.height > glyphSize + labelSize + 14
+            let width = stacked ? max(glyphSize, text.measure(in: frame.size).width) : glyphSize
+            let x = Self.markCentre(third, frame: frame, width: width, layout: layout, geometry: geometry, glyphSize: glyphSize)
+            if stacked {
+                let gap: CGFloat = 5
+                let total = glyphSize + gap + labelSize
+                draw(glyph(look.marks[0].symbol, colour), at: CGPoint(x: x, y: frame.midY - total / 2 + glyphSize / 2), size: glyphSize)
+                context.draw(text, at: CGPoint(x: x, y: frame.midY + total / 2 - labelSize / 2), anchor: .center)
+            } else {
+                draw(glyph(look.marks[0].symbol, colour), at: CGPoint(x: x, y: frame.midY), size: glyphSize)
+            }
+        case .top:
+            guard let rect = layout.rects[zone] else { return }
+            let frame = geometry.rect(rect)
+            let text = label(look.marks[0].label)
+            let width = text.measure(in: frame.size).width
+            let gap: CGFloat = 7
+            let total = glyphSize + gap + width
+            draw(glyph(look.marks[0].symbol, colour), at: CGPoint(x: frame.midX - total / 2 + glyphSize / 2, y: frame.midY), size: glyphSize)
+            context.draw(text, at: CGPoint(x: frame.midX + total / 2, y: frame.midY), anchor: .trailing)
+        case .flick:
+            // At each end of the strip: a chevron pointing the way the finger flicks, then what that flick does.
+            let small = glyphSize * Self.flickScale
+            for (direction, mark) in [(SwipeDirection.left, look.marks[0]), (.right, look.marks[1])] {
+                guard let end = layout.flickEnds[direction] else { continue }
+                let frame = geometry.rect(end)
+                guard frame.height > small else { continue }
+                let toLeft = direction == .left
+                let chevronX = toLeft ? frame.minX + Self.flickInset : frame.maxX - Self.flickInset
+                let glyphX = toLeft ? chevronX + Self.chevronWidth + small / 2 : chevronX - Self.chevronWidth - small / 2
+                // The chevron is drawn, not set as a glyph, so its weight can match the glyph beside it.
+                let tall = small * 0.62, deep = tall * 0.45
+                let tip = CGPoint(x: chevronX + (toLeft ? 1 : -1), y: frame.midY)
+                let back = tip.x + (toLeft ? deep : -deep)
+                var chevron = Path()
+                chevron.move(to: CGPoint(x: back, y: tip.y - tall / 2))
+                chevron.addLine(to: tip)
+                chevron.addLine(to: CGPoint(x: back, y: tip.y + tall / 2))
+                context.stroke(chevron, with: .color(colour), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                draw(glyph(mark.symbol, colour), at: CGPoint(x: glyphX, y: frame.midY), size: small)
+            }
         }
     }
 
-    private func drawMarks(
-        _ context: inout GraphicsContext, _ geometry: PadGeometry, _ layout: PadLayout, _ looks: [PadZone: ZoneLook],
-        _ ink: Ink
-    ) {
-        let unit = geometry.millimetre
-        let glyphSize = min(max(unit * 2.9, 11), 17)
-        let labelSize = min(max(unit * 2.15, 9.5), 12)
-        for zone in PadZone.all {
-            guard let rect = layout.rects[zone], let look = looks[zone], rect.width > 0, rect.height > 0 else { continue }
-            let frame = geometry.rect(rect)
-            let emphasized = emphasis[zone] != nil && !dimmed && look.active
-            let colour = emphasized ? look.category.tint : (look.active ? ink.mark : ink.markOff)
-            let labelColour = emphasized ? look.category.tint : (look.active ? ink.label : ink.markOff)
-            let opacity = dimmed ? 0.45 : 1
-            var layer = context
-            layer.opacity = opacity
+    static func glyphSize(_ millimetre: CGFloat) -> CGFloat { min(max(millimetre * 2.9, 11), 17) }
+    /// The flick's glyphs, a size below the taps': the strip's second gesture.
+    static let flickScale: CGFloat = 0.86
+    static let flickInset: CGFloat = 10
+    static let chevronWidth: CGFloat = 8
 
-            func glyph(_ symbol: String) -> GraphicsContext.ResolvedImage {
-                var image = layer.resolve(Image(systemName: symbol))
-                image.shading = .color(colour)
-                return image
-            }
-            func label(_ text: String, size: CGFloat) -> GraphicsContext.ResolvedText {
-                layer.resolve(
-                    Text(text).font(.system(size: size, weight: .medium)).foregroundStyle(labelColour))
-            }
-            func draw(_ image: GraphicsContext.ResolvedImage, at point: CGPoint, size: CGFloat) {
-                let natural = image.size
-                let scale = size / max(natural.width, natural.height, 1)
-                let drawn = CGSize(width: natural.width * scale, height: natural.height * scale)
-                layer.draw(image, in: CGRect(x: point.x - drawn.width / 2, y: point.y - drawn.height / 2, width: drawn.width, height: drawn.height))
-            }
+    /// How far in from the strip's end the flick's mark reaches, points.
+    static func flickMarkWidth(glyphSize: CGFloat) -> CGFloat {
+        flickInset + chevronWidth + glyphSize * flickScale
+    }
 
-            switch zone {
-            case .edge, .corner:
-                draw(glyph(look.marks[0].symbol), at: CGPoint(x: frame.midX, y: frame.midY), size: glyphSize)
-            case .bottom:
-                let text = label(look.marks[0].label, size: labelSize)
-                let stacked = frame.height > glyphSize + labelSize + 14
-                if stacked {
-                    let gap: CGFloat = 5
-                    let total = glyphSize + gap + labelSize
-                    draw(glyph(look.marks[0].symbol), at: CGPoint(x: frame.midX, y: frame.midY - total / 2 + glyphSize / 2), size: glyphSize)
-                    layer.draw(text, at: CGPoint(x: frame.midX, y: frame.midY + total / 2 - labelSize / 2), anchor: .center)
-                } else {
-                    draw(glyph(look.marks[0].symbol), at: CGPoint(x: frame.midX, y: frame.midY), size: glyphSize)
-                }
-            case .top:
-                let text = label(look.marks[0].label, size: labelSize)
-                let width = text.measure(in: frame.size).width
-                let gap: CGFloat = 7
-                let total = glyphSize + gap + width
-                draw(glyph(look.marks[0].symbol), at: CGPoint(x: frame.midX - total / 2 + glyphSize / 2, y: frame.midY), size: glyphSize)
-                layer.draw(text, at: CGPoint(x: frame.midX + total / 2, y: frame.midY), anchor: .trailing)
-            case .flick:
-                guard frame.height > glyphSize else { continue }
-                let inset = max(frame.width * 0.06, 18)
-                let gap: CGFloat = 6
-                if look.active || !settings.bottom.flicks {
-                    // Left: the flick to the left. Right: the flick to the right.
-                    let left = look.marks[0], right = look.marks[1]
-                    let leftText = label(left.label, size: labelSize)
-                    draw(glyph(left.symbol), at: CGPoint(x: frame.minX + inset + glyphSize / 2, y: frame.midY), size: glyphSize * 0.9)
-                    layer.draw(leftText, at: CGPoint(x: frame.minX + inset + glyphSize + gap, y: frame.midY), anchor: .leading)
-                    let rightText = label(right.label, size: labelSize)
-                    draw(glyph(right.symbol), at: CGPoint(x: frame.maxX - inset - glyphSize / 2, y: frame.midY), size: glyphSize * 0.9)
-                    layer.draw(rightText, at: CGPoint(x: frame.maxX - inset - glyphSize - gap, y: frame.midY), anchor: .trailing)
-                    draw(glyph("arrow.left.and.right"), at: CGPoint(x: frame.midX, y: frame.midY), size: glyphSize * 0.85)
-                }
-            }
+    /// The centre of a third's mark: the middle of the third, moved inwards when the flick's mark at the strip's end
+    /// would otherwise touch it.
+    private static func markCentre(
+        _ third: BottomZone, frame: CGRect, width: CGFloat, layout: PadLayout, geometry: PadGeometry, glyphSize: CGFloat
+    ) -> CGFloat {
+        let clearance = flickMarkWidth(glyphSize: glyphSize) + 10
+        switch third {
+        case .left: return max(frame.midX, geometry.glass.minX + clearance + width / 2)
+        case .right: return min(frame.midX, geometry.glass.maxX - clearance - width / 2)
+        case .middle: return frame.midX
         }
     }
 }
@@ -294,6 +356,8 @@ private struct Ink {
     let mark: Color
     let label: Color
     let markOff: Color
+    /// Close around a mark's strokes, so it reads over a finger's light: the glass's own colour.
+    let halo: Color
     let grainOpacity: Double
 
     init(dark: Bool, increased: Bool) {
@@ -308,6 +372,7 @@ private struct Ink {
             mark = .white.opacity(increased ? 0.75 : 0.36)
             label = .white.opacity(increased ? 0.8 : 0.42)
             markOff = .white.opacity(increased ? 0.4 : 0.16)
+            halo = Color(red: 0.13, green: 0.135, blue: 0.15)
             grainOpacity = 0.07
         } else {
             chamfer = [.white, Color(white: 0.78), Color(white: 0.6)]
@@ -320,6 +385,7 @@ private struct Ink {
             mark = .black.opacity(increased ? 0.7 : 0.34)
             label = .black.opacity(increased ? 0.75 : 0.45)
             markOff = .black.opacity(increased ? 0.35 : 0.15)
+            halo = Color(red: 0.88, green: 0.885, blue: 0.9)
             grainOpacity = 0.09
         }
     }

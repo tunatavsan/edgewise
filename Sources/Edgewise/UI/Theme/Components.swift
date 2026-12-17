@@ -4,9 +4,14 @@ import SwiftUI
 
 /// The graphite ground every mode stands on: a lit sweep behind the object, falling off to the edges, like a product
 /// on a studio backdrop.
-struct StudioBackground: View {
-    /// Where the light falls, in unit coordinates of the view.
+struct StudioBackground: View, Animatable {
+    /// Where the light falls, in unit coordinates of the view. It follows the trackpad when the inspector moves it.
     var focus = UnitPoint(x: 0.5, y: 0.45)
+
+    nonisolated var animatableData: UnitPoint.AnimatableData {
+        get { focus.animatableData }
+        set { focus.animatableData = newValue }
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -38,9 +43,11 @@ struct GlyphBadge: View {
                 if let appIcon {
                     Image(nsImage: appIcon).resizable().interpolation(.high).padding(size * 0.1)
                 } else {
+                    // A new glyph replaces the old one in place rather than cutting to it.
                     Image(systemName: symbol)
                         .font(.system(size: size * 0.44, weight: .semibold))
                         .foregroundStyle(tint)
+                        .contentTransition(.symbolEffect(.replace))
                 }
             }
             .frame(width: size, height: size)
@@ -58,6 +65,7 @@ struct ChoiceTile: View {
     var height: CGFloat = 70
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -95,14 +103,15 @@ struct ChoiceTile: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white, tint)
                         .padding(5)
+                        .transition(.pop(reduceMotion: reduceMotion))
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: selected)
-        .animation(Motion.quick, value: hovering)
+        .animation(Motion.select.animation(reduceMotion: reduceMotion), value: selected)
+        .animation(Motion.hover.animation(reduceMotion: reduceMotion), value: hovering)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -116,6 +125,7 @@ struct SliderRow: View {
     var step: Double?
     let format: (Double) -> String
     var onEditingChanged: (Bool) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -125,7 +135,7 @@ struct SliderRow: View {
                 Text(format(value))
                     .font(Theme.Typeface.readout)
                     .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
+                    .contentTransition(.digits(reduceMotion: reduceMotion))
             }
             // Stepped by rounding rather than with `step:`, which would draw a tick mark for every step.
             Slider(value: Binding(get: { value }, set: { value = Self.snap($0, to: step, in: range) }), in: range,

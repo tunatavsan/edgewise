@@ -9,7 +9,7 @@ struct ZoneLook: Equatable {
     }
 
     var category: ActionCategory
-    /// The etched mark; the flick zone has one for each direction.
+    /// The etched mark; the flick has one for each direction, drawn at its end of the strip.
     var marks: [Mark]
     /// False when the zone is turned off: its mark is etched fainter and it never lights.
     var active: Bool

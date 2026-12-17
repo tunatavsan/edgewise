@@ -69,11 +69,11 @@ import EdgewiseCore
         }
     }
 
-    /// A quick flick to the right low on the trackpad.
+    /// A quick flick to the right in the bottom strip, where the taps land too.
     static func flick() -> [LiveTouches.Snapshot] {
         (0..<10).map { frame in
             let t = Double(frame) / 9
-            let contact = Contact(id: 5, x: 0.42 + 0.14 * t, y: 0.11, size: 0.7, fingerID: 2)
+            let contact = Contact(id: 5, x: 0.38 + 0.22 * t, y: 0.075, size: 0.7, fingerID: 2)
             return LiveTouches.Snapshot(contacts: [contact], claimedID: 5, time: 3000 + Double(frame) * 8)
         }
     }
