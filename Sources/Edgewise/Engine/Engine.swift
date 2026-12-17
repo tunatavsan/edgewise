@@ -15,6 +15,8 @@ import os
     static let skipRunSeconds = 1.5
     /// A new song this soon after Edgewise asked for the next or previous one is that one, not a change by itself.
     static let trackChangeSeconds = 4.0
+    /// How long after a card went up a cover that arrives late is still handed to it.
+    static let lateArtworkSeconds = 3.0
 
     let state: AppState
     private(set) var interface: EdgewiseInterface?
@@ -50,6 +52,8 @@ import os
     private var mediaHealthy = false
     private var sawFirstReport = false
     private var skipRun: (total: Double, at: Date)?
+    /// The last song card sent, so a cover that arrives in a later report of the same song can follow it.
+    private var lastCard: (hud: MediaHUD, at: Date)?
     private var trackChange: (reason: MediaHUD.Reason, side: Double?, at: Date)?
     private var throttle = RecentThrottle()
     private var stopping = false
@@ -459,7 +463,20 @@ import os
         let first = !sawFirstReport
         sawFirstReport = true
         guard let item, !stopping, !calibrator.isRunning else { return }
-        if let old, old.isSameItem(as: item) { return }
+        if let old, old.isSameItem(as: item) {
+            // A new song's cover usually comes a moment after its title, in a later report: hand it to the card that
+            // is still up, which fades it in where the placeholder was.
+            if old.artworkID != item.artworkID, item.artwork != nil, let card = lastCard,
+                card.hud.item?.isSameItem(as: item) == true,
+                Date().timeIntervalSince(card.at) <= Self.lateArtworkSeconds
+            {
+                var hud = card.hud
+                hud.item = item
+                lastCard = (hud, card.at)
+                relay.send(.media(hud))
+            }
+            return
+        }
         // What was already playing when Edgewise started is no news.
         if first, old == nil { return }
         var reason = MediaHUD.Reason.changed
@@ -470,7 +487,9 @@ import os
         }
         trackChange = nil
         skipRun = nil
-        relay.send(.media(MediaHUD(item: item, reason: reason, side: side)))
+        let hud = MediaHUD(item: item, reason: reason, side: side)
+        lastCard = (hud, Date())
+        relay.send(.media(hud))
     }
 
     private func updateMediaGate() {
