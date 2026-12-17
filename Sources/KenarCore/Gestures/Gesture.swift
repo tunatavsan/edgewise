@@ -126,45 +126,57 @@ public struct GestureConfiguration: Sendable, Equatable {
 /// - A lifting contact (`Contact.lifting`) never moves a position and never starts a gesture.
 /// - Every touch that came near a gesture leaves a `GestureVerdict`.
 public struct GesturePipeline: Sendable {
-    public private(set) var configuration: GestureConfiguration
+    // How a touch is owned (one touch, at most one gesture):
+    // - The touch decides by where it lands and how it moves first. Edge slides (up and down in a side band) are
+    //   decided by `EdgeRecognizer` alone; once one runs, no other recogniser takes any touch that landed under it
+    //   (taps, flicks and scrubs see `sliding`), and an edge slide that claims a contact cancels its armed scrub.
+    // - A scrub that began owns its contact: the edge recogniser stops seeing it (as if it had lifted) and a corner
+    //   tap on it is void. A scrub that was only armed lets go when it lifts; the touch may still have been a tap.
+    // - Taps and flicks are decided on the lifting frame; a touch that moved sideways far enough to be judged as a
+    //   flick is no tap. Strip, flick zone and top strip do not overlap by default; where an edge band overlaps
+    //   them (the corners) each candidate may log its own verdict, but only the first to claim the touch acts.
+    // - Typing, a click or a second finger turn every candidate down.
+    // - A side whose edge is off never sees the contacts that landed in its band.
+    private var engine: PipelineEngine
+
+    public var configuration: GestureConfiguration { engine.configuration }
     public let surface: Surface
 
     public init(configuration: GestureConfiguration, surface: Surface) {
-        self.configuration = configuration
         self.surface = surface
+        engine = PipelineEngine(configuration: configuration, surface: surface)
     }
 
     /// Feeds one frame; returns what it completed or advanced, in order.
     public mutating func feed(_ frame: Frame) -> [GestureEvent] {
-        []
+        engine.feed(frame)
     }
 
     /// Ends everything in flight (sleep, a settings change, the trackpad going away), returning the cancellations.
     public mutating func reset() -> [GestureEvent] {
-        []
+        engine.reset()
     }
 
     /// Verdicts reached since the last call.
     public mutating func drainVerdicts() -> [GestureVerdict] {
-        []
+        engine.drainVerdicts()
     }
 
     /// Takes new settings. Touches in flight are ended first (their cancellations are returned).
     public mutating func apply(_ configuration: GestureConfiguration) -> [GestureEvent] {
-        self.configuration = configuration
-        return []
+        engine.apply(configuration)
     }
 
     /// The contact that owns a running slide or scrub; the app keeps the pointer still while there is one.
-    public var claimedContactID: Int? { nil }
+    public var claimedContactID: Int? { engine.claimedContactID }
 
     /// How long the running edge slide's finger rested before moving (milliseconds), for the first move's speed.
-    public var activationLead: Double { 0 }
+    public var activationLead: Double { engine.activationLead }
 
     /// A finger is down in the bottom strip and still looks like a tap: the click macOS makes when it lifts belongs to
     /// Kenar.
-    public var isHoldingBottomTap: Bool { false }
+    public var isHoldingBottomTap: Bool { engine.isHoldingBottomTap }
 
     /// No finger is being tracked.
-    public var isIdle: Bool { true }
+    public var isIdle: Bool { engine.isIdle }
 }
