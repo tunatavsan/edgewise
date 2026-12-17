@@ -6,10 +6,13 @@ import Foundation
 final class HUDPicture: Equatable, @unchecked Sendable {
     let image: CGImage
     let key: String
+    /// The colours the card glows with for this cover, worked out once with it.
+    let palette: CoverPalette
 
     init(image: CGImage, key: String) {
         self.image = image
         self.key = key
+        palette = CoverPalette.of(image)
     }
 
     static func == (lhs: HUDPicture, rhs: HUDPicture) -> Bool { lhs === rhs }
@@ -114,14 +117,19 @@ struct HUDTimeline {
         let shape = shape(of: content)
         guard var island else {
             var island = IslandElement(current: content, shape: shape)
-            island.presence.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
+            island.presence.aim(1, Motion.islandOut, at: time, calm: calm, label: "island in")
             island.lift.set(calm ? 0 : HUDMetrics.enterRise, at: time)
             island.lift.aim(0, Motion.islandIn, at: time, calm: calm, label: "island in")
             island.scale.set(calm ? 1 : HUDMetrics.enterScale, at: time)
             island.scale.aim(1, Motion.islandIn, at: time, calm: calm, label: "island in")
             self.island = island
-            // Coming up, the island's own fade brings the content; it does not fade a second time inside it.
-            shown(content) { [time] in $0.set(1, at: time) }
+            // Coming up, the content comes into focus out of a blur as the glass fades in, in place; under Reduce
+            // Motion the island's own fade brings it.
+            shown(content) { [time, calm] in
+                guard !calm else { return $0.set(1, at: time) }
+                $0.set(HUDMetrics.enterFocus, at: time)
+                $0.aim(1, Motion.islandIn, at: time, label: "island in")
+            }
             return
         }
         if island.leaving {
@@ -152,6 +160,11 @@ struct HUDTimeline {
         island.lift.aim(calm ? 0 : HUDMetrics.exitSink, Motion.islandOut, at: time, calm: calm, label: "island out")
         island.scale.aim(calm ? 1 : HUDMetrics.exitScale, Motion.islandOut, at: time, calm: calm, label: "island out")
         self.island = island
+        // The content blurs away as the glass fades.
+        shown(island.current) { [time, calm] in
+            guard !calm else { return }
+            $0.aim(0, Motion.islandOut, at: time, label: "island out")
+        }
         placement?.outlineFade.aim(0, Motion.islandOut, at: time, calm: calm, label: "outline out")
     }
 
@@ -230,7 +243,6 @@ struct HUDTimeline {
             }
             if boosted != (element.boost.target == 1) {
                 element.boost.aim(boosted ? 1 : 0, Motion.glide, at: time, calm: calm, label: "boost")
-                element.rescale.aim(boosted ? 1 : 0, Motion.glide, at: time, calm: calm, label: "boost")
             }
             if let device, let shown = element.device, device != shown {
                 element.previousDevice = shown
@@ -238,6 +250,9 @@ struct HUDTimeline {
                 element.deviceSwap.aim(1, Motion.glide, at: time, calm: calm, label: "output swap")
             }
             if device != nil { element.device = device }
+            element.level.follow(Ramp.unit(hud.level), Motion.levelFollow, at: time, calm: calm, label: "\(name) glide")
+            element.boostLevel.follow(
+                Ramp.unit(hud.boost ?? 0), Motion.levelFollow, at: time, calm: calm, label: "\(name) glide")
             element.hud = hud
             element.relaxAt = nil
             levels[content] = element
@@ -245,7 +260,8 @@ struct HUDTimeline {
             var element = LevelElement(hud: hud)
             element.stretch.set(hud.stretch, at: time)
             element.boost.set(boosted ? 1 : 0, at: time)
-            element.rescale.set(boosted ? 1 : 0, at: time)
+            element.level.set(Ramp.unit(hud.level), at: time)
+            element.boostLevel.set(Ramp.unit(hud.boost ?? 0), at: time)
             element.device = device
             levels[content] = element
         }
@@ -535,7 +551,8 @@ struct HUDTimeline {
             [island.presence, island.lift, island.scale, island.width, island.height, island.radius].forEach(check)
         }
         for element in levels.values {
-            [element.shown, element.stretch, element.boost, element.rescale, element.deviceSwap].forEach(check)
+            [element.shown, element.stretch, element.boost, element.deviceSwap, element.level,
+             element.boostLevel].forEach(check)
         }
         if let card {
             [card.shown, card.songSwap, card.playSwap, card.coverSwap, card.correction].forEach(check)
@@ -685,22 +702,20 @@ struct HUDTimeline {
 
     private func levelFrame(_ element: LevelElement, content: IslandContent, at moment: Double) -> LevelFrame {
         let hud = element.hud
-        let rescale = Ramp.unit(element.rescale.value(at: moment))
-        let share = HUDMetrics.capShare
-        let boosted = hud.boost.map { share + Ramp.unit($0) * (1 - share) } ?? Ramp.unit(hud.level) * share
-        let fill = Ramp.unit(Ramp.mix(Ramp.unit(hud.level), boosted, rescale))
+        // The bar never changes its scale: the normal range fills it, and the boost fills it a second time, in flame,
+        // over the full bar. (Squeezing the normal range to make room for the boost read as the level jumping.)
+        let level = Ramp.unit(element.level.value(at: moment))
+        let boostLevel = Ramp.unit(element.boostLevel.value(at: moment))
         var cap: Double?
         var capOpacity = 0.0
-        if hud.action == .brightness, rescale > 0.001 {
-            cap = share
-            capOpacity = rescale
-        } else if hud.action == .volume, let limit = hud.cap {
+        if hud.action == .volume, let limit = hud.cap {
             cap = Ramp.unit(limit)
             capOpacity = 1
         }
         let swap = element.deviceSwap.value(at: moment)
         return LevelFrame(
-            hud: hud, presence: presence(element.shown, content: content, at: moment), fill: fill,
+            hud: hud, presence: presence(element.shown, content: content, at: moment), level: level, fill: level,
+            boostFill: boostLevel,
             stretch: max(element.stretch.value(at: moment), 0), boost: Ramp.unit(element.boost.value(at: moment)),
             cap: cap, capOpacity: capOpacity, device: element.device,
             previousDevice: swap < 1 ? element.previousDevice : nil, deviceSwap: Ramp.unit(swap))
@@ -795,8 +810,9 @@ private struct LevelElement {
     var stretch = MotionTrack(0)
     /// 0 normal, 1 boosted: the gold.
     var boost = MotionTrack(0)
-    /// 0: the bar is the normal range; 1: the normal range up to the cap mark and the boost beyond it.
-    var rescale = MotionTrack(0)
+    /// The level and the boost as shown: each new value glides there instead of jumping.
+    var level = MotionTrack(0)
+    var boostLevel = MotionTrack(0)
     var device: DeviceLabel?
     var previousDevice: DeviceLabel?
     var deviceSwap = MotionTrack(1)
@@ -956,13 +972,17 @@ struct DeviceLabel: Equatable, Sendable {
 struct LevelFrame: Equatable {
     var hud: LevelHUD
     var presence: ContentPresence
+    /// The level as shown, gliding to each new one: what the number says.
+    var level: Double
     /// The fill's tip on the bar: 0 at the left, 1 at the right.
     var fill: Double
+    /// With the boost on, how far the flame fills the bar over the full normal range, 0…1.
+    var boostFill: Double = 0
     /// How far the level is pulled past its wall, 0…1.
     var stretch: Double
     /// The boost coming on: 0 off, 1 on.
     var boost: Double
-    /// A mark across the bar (the system's cap with the boost on, a headphone limit), as a share of the bar.
+    /// A mark across the bar (a headphone limit), as a share of the bar.
     var cap: Double?
     var capOpacity: Double
     var device: DeviceLabel?

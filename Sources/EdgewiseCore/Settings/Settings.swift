@@ -161,8 +161,9 @@ public struct FeelSettings: Codable, Sendable, Equatable {
     public var brightnessDetents = [100, 200, 300, 400]
     /// Nits inside the boost a slow slide settles on.
     public var boostDetents = [800, 1000, 1200]
-    /// Settling on detents; off makes brightness fully continuous with the periodic ticks instead.
-    public var magnets = true
+    /// Settling on detents; off makes brightness fully continuous with the periodic ticks instead. Off by default: the
+    /// owner found brightness that holds at each stop for 3 mm of travel not smooth.
+    public var magnets = false
     /// With headphones, a volume slide or key that starts below this percentage stops at it; 0 turns it off.
     public var headphoneLimit = 70
     /// The boost turns off, and will not snap in, on battery below this percentage; 0 turns the rule off.

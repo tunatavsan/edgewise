@@ -145,7 +145,8 @@ private struct CardSlot: View {
 
     var body: some View {
         if let frame = stage.card {
-            CardView(frame: frame, calm: stage.calm).contentPresence(frame.presence, up: stage.cardUp)
+            CardView(frame: frame, calm: stage.calm, running: stage.cardUp && stage.islandUp)
+                .contentPresence(frame.presence, up: stage.cardUp)
         }
     }
 }

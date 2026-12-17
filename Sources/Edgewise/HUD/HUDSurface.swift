@@ -42,9 +42,9 @@ extension GlassLook {
     /// The black the glass is tinted with: light by default, so the desktop shows through.
     var tint: Double {
         switch self {
-        case .dock: 0.25
-        case .lens: 0.42
-        case .clear: 0.12
+        case .dock: 0.36
+        case .lens: 0.5
+        case .clear: 0.18
         }
     }
 

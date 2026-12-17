@@ -6,26 +6,40 @@ import SwiftUI
 /// elapsed and remaining time, and the play state. A skip tap puts its count ("+10 s") in the remaining time's place
 /// and counts on with a small pulse; a ghost mark on the line shows where playback is going while the line glides
 /// there. Next and previous slide the song's content a few points the way the finger went as it crossfades.
+///
+/// Behind it all, inside the glass, a lava lamp of the cover's own colours drifts slowly; the progress line takes the
+/// cover's colour with a glow. A new cover's colours flow in as its picture crossfades.
 struct CardView: View {
     let frame: CardFrame
     let calm: Bool
+    /// The card is up on the island: the lava lamp moves.
+    var running = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var still: Bool { calm || reduceMotion }
 
+    /// The cover's palette, flowing from the previous cover's while the picture crossfades.
+    private var palette: CoverPalette {
+        let current = frame.song.cover?.palette ?? .neutral
+        guard let previous = frame.previousCover else { return current }
+        return (previous?.palette ?? .neutral).mix(current, frame.coverSwap)
+    }
+
     var body: some View {
         let size = HUDMetrics.card
+        let palette = palette
         ZStack(alignment: .topLeading) {
             if let previous = frame.previousSong {
                 SongRow(
                     song: previous, times: frame.previousTimes, ghost: nil, skip: nil, previousCover: nil, coverSwap: 1,
-                    still: still
+                    accent: palette.accent.color, still: still
                 )
                 .modifier(SongSwap(change: frame.change, swap: frame.songSwap, leaving: true, still: still))
             }
             SongRow(
                 song: frame.song, times: frame.times, ghost: frame.ghost, skip: frame.skip,
-                previousCover: frame.previousCover, coverSwap: frame.coverSwap, still: still
+                previousCover: frame.previousCover, coverSwap: frame.coverSwap, accent: palette.accent.color,
+                still: still
             )
             .modifier(
                 SongSwap(
@@ -39,6 +53,7 @@ struct CardView: View {
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .foregroundStyle(.white)
+        .background { LavaLamp(palette: palette, running: running && !still).opacity(HUDMetrics.lavaStrength) }
     }
 
     private var playState: some View {
@@ -62,6 +77,7 @@ private struct SongRow: View {
     let skip: SkipFrame?
     let previousCover: HUDPicture??
     let coverSwap: Double
+    let accent: Color
     let still: Bool
 
     var body: some View {
@@ -85,7 +101,7 @@ private struct SongRow: View {
                 .frame(width: textWidth, height: 18, alignment: .leading)
                 .offset(x: textX, y: HUDMetrics.artistCentre - 9)
             if let times {
-                ProgressRow(times: times, ghost: ghost, skip: skip, width: textWidth, still: still)
+                ProgressRow(times: times, ghost: ghost, skip: skip, width: textWidth, accent: accent, still: still)
                     .frame(width: textWidth, height: HUDMetrics.skipHeight)
                     .offset(x: textX, y: HUDMetrics.progressCentre - HUDMetrics.skipHeight / 2)
             }
@@ -100,6 +116,7 @@ private struct ProgressRow: View {
     let ghost: Double?
     let skip: SkipFrame?
     let width: CGFloat
+    let accent: Color
     let still: Bool
 
     var body: some View {
@@ -118,10 +135,12 @@ private struct ProgressRow: View {
                 .opacity(0.7)
                 .frame(width: timeWidth, alignment: .leading)
             ZStack(alignment: .leading) {
+                let played = max(line * times.progress, HUDMetrics.progressHeight)
+                let colours = LinearGradient(colors: [accent, .white], startPoint: .leading, endPoint: .trailing)
                 Capsule().fill(.white.opacity(0.2))
-                Capsule()
-                    .fill(.white.opacity(0.92))
-                    .frame(width: max(line * times.progress, HUDMetrics.progressHeight))
+                // The played part in the cover's colour, glowing.
+                Capsule().fill(colours).frame(width: played).blur(radius: 3).opacity(0.8)
+                Capsule().fill(colours).frame(width: played)
             }
             .frame(width: line, height: HUDMetrics.progressHeight)
             .overlay(alignment: .leading) {

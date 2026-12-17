@@ -57,10 +57,10 @@ import Testing
 
 @Suite struct FeelSettingsTests {
     @Test func feelSettingsDecodeTolerantly() throws {
-        let settings = Settings.decode(Data(#"{"feel":{"headphoneLimit":150,"boostDetents":[900,2000,900],"magnets":false}}"#.utf8))
+        let settings = Settings.decode(Data(#"{"feel":{"headphoneLimit":150,"boostDetents":[900,2000,900],"magnets":true}}"#.utf8))
         #expect(settings.feel.headphoneLimit == 100)
         #expect(settings.feel.boostDetents == [900])
-        #expect(!settings.feel.magnets)
+        #expect(settings.feel.magnets)
         #expect(settings.feel.brightnessDetents == [100, 200, 300, 400])
         #expect(Settings.decode(Data("{}".utf8)).feel == FeelSettings())
         #expect(Settings.decode(Data(#"{"feel":{"headphoneLimit":72}}"#.utf8)).feel.headphoneLimit == 70)

@@ -82,6 +82,23 @@ enum HUDColor {
     static let goldLight = Color(red: 1, green: 0.89, blue: 0.604)
     static let goldDeep = Color(red: 1, green: 0.749, blue: 0.353)
     static let caution = Color(red: 1, green: 0.72, blue: 0.42)
+
+    // A level's light (`LevelPalette`): from the deep end of the fill, through its middle, to the white-hot tip, and
+    // the glow it throws into the glass.
+    // Sound is a soft blue, not a saturated one (the owner: "blue, but not too blue").
+    static let soundDeep = Color(red: 0.44, green: 0.55, blue: 0.96)
+    static let soundMid = Color(red: 0.58, green: 0.77, blue: 1)
+    static let soundTip = Color(red: 0.9, green: 0.96, blue: 1)
+    static let soundGlow = Color(red: 0.5, green: 0.67, blue: 1)
+    static let sunDeep = Color(red: 1, green: 0.5, blue: 0.14)
+    static let sunMid = Color(red: 1, green: 0.76, blue: 0.3)
+    static let sunTip = Color(red: 1, green: 0.96, blue: 0.84)
+    static let sunGlow = Color(red: 1, green: 0.66, blue: 0.22)
+    /// The XDR boost: the same light, burning.
+    static let flameDeep = Color(red: 1, green: 0.28, blue: 0.08)
+    static let flameMid = Color(red: 1, green: 0.58, blue: 0.14)
+    static let flameTip = Color(red: 1, green: 0.93, blue: 0.7)
+    static let flameGlow = Color(red: 1, green: 0.42, blue: 0.1)
 }
 
 /// App icons by bundle identifier, drawn once each into a bitmap of the size the HUD shows them at.

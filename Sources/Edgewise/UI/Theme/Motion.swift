@@ -61,15 +61,21 @@ enum Motion {
     /// The gap between two rows of the result arriving, seconds.
     static let revealStagger = 0.04
 
-    // The HUD island's changes, run by its display link (`MotionTrack`). Calm on purpose: nothing overshoots enough to
-    // see, nothing but the placement outline travels more than about 12 pt, and the island never wobbles.
-    /// The island coming up: it rises 10 pt into place and grows from 96 % as it fades in (about 280 ms).
-    static let islandIn = Curve(response: 0.32, damping: 0.92)
-    /// The island changing from one content to another: its width, height and corners, critically damped (about
-    /// 320 ms); the old content blurs and fades as the new one comes into focus on the same curve.
-    static let islandMorph = Curve(response: 0.3, damping: 1)
-    /// The island going: it fades and sinks 6 pt (about 220 ms).
-    static let islandOut = Curve(response: 0.21, damping: 1)
+    // The HUD island's changes, run by its display link (`MotionTrack`). It appears and goes where it stands, through a
+    // blur, never travelling; contents trade places through a blur while the glass morphs with a hair of overshoot;
+    // only the placement outline travels far. The owner found the first calm cut "tak tak" (things snapping on and
+    // off) and a rise from below wrong: "it should just appear, with a blur".
+    /// The island coming up: it grows from 95 % as the glass fades in and the content comes out of a 9 pt blur
+    /// (about 420 ms, 1.5 % overshoot).
+    static let islandIn = Curve(response: 0.42, damping: 0.8)
+    /// The island changing from one content to another: its width, height and corners, with 0.6 % overshoot (about
+    /// 380 ms); the old content blurs and fades as the new one comes into focus on the same curve.
+    static let islandMorph = Curve(response: 0.36, damping: 0.86)
+    /// The island going: it fades and shrinks to 96 % as the content blurs away (about 260 ms).
+    static let islandOut = Curve(response: 0.26, damping: 1)
+    /// A level's bar and number following the finger: each new level glides there instead of jumping a step (about
+    /// 200 ms, critically damped, so it never passes the level).
+    static let levelFollow = Curve(response: 0.15, damping: 1)
     /// A value gliding where it goes: the progress line after a skip, the strip's highlight, the boost re-scaling the
     /// bar, a pull let go, a label or play state replaced in place (about 260 ms).
     static let glide = Curve(response: 0.28, damping: 0.95)

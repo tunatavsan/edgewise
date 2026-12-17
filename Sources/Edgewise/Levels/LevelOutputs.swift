@@ -86,7 +86,7 @@ final class OutputWriter: @unchecked Sendable {
 }
 
 /// Glides each output towards the level the finger asks for on a 120 Hz timer: brightness on a critically damped
-/// spring, volume steps on a 40 ms ramp so a 5 % jump never clicks. The timer runs only while something moves, and
+/// spring (omega 40), volume steps on a 40 ms ramp so a 5 % jump never clicks. The timer runs only while something moves, and
 /// writes at most once per tick for each output.
 final class OutputSmoother: @unchecked Sendable {
     private struct Item {
@@ -113,7 +113,8 @@ final class OutputSmoother: @unchecked Sendable {
     static func mode(for target: LevelTarget) -> LevelSmoother.Mode {
         switch target {
         case .volume: .ramp(duration: 0.04)
-        case .brightness: .spring(omega: 30)
+        // 95 % there in about 120 ms: close behind the finger, still a glide rather than steps.
+        case .brightness: .spring(omega: 40)
         }
     }
 

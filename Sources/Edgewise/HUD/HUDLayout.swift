@@ -10,39 +10,55 @@ enum HUDMetrics {
     static let aboveDock: CGFloat = 14
     /// The least distance from the screen's bottom edge, for a hidden Dock.
     static let bottomMargin: CGFloat = 44
-    /// Entering, the island rises this far into place from 96 % of its size; leaving, it sinks this far.
-    static let enterRise: CGFloat = 10
-    static let enterScale = 0.96
-    static let exitSink: CGFloat = 6
-    static let exitScale = 0.985
+    /// The island appears where it stands, never travelling: entering it grows from this scale as the glass fades in
+    /// and the content comes out of a blur; leaving it shrinks to this scale as the content blurs away. (A rise from
+    /// below read as the island coming from somewhere; the owner wanted it to appear.)
+    static let enterRise: CGFloat = 0
+    static let enterScale = 0.95
+    static let exitSink: CGFloat = 0
+    static let exitScale = 0.96
+    /// Entering, the content starts this far into its focus (0 blurred and small, 1 sharp).
+    static let enterFocus = 0.0
     /// Content changing places: what leaves blurs by this much; what arrives comes into focus from this much.
-    static let leavingBlur: CGFloat = 6
-    static let arrivingBlur: CGFloat = 3
+    static let leavingBlur: CGFloat = 10
+    static let arrivingBlur: CGFloat = 9
     /// Content changing places grows to full size from this.
-    static let arrivingScale = 0.97
+    static let arrivingScale = 0.93
 
     // MARK: Level (volume, brightness)
 
-    static let level = CGSize(width: 300, height: 58)
+    static let level = CGSize(width: 360, height: 60)
+    /// How far below the pill's middle the row (glyph, bar, value) sits.
+    static let levelRowDrop: CGFloat = 5
     static let levelInset: CGFloat = 14
     static let levelTrailing: CGFloat = 18
     /// The glyph's box on the left, centred on the island's height.
     static let glyph: CGFloat = 28
     static let glyphGap: CGFloat = 12
+    /// The value's column on the right, the caption's line over the bar, and the gap between them.
+    static let valueWidth: CGFloat = 46
+    static let captionHeight: CGFloat = 16
+    static let captionGap: CGFloat = 6
     /// The caption and value row, and the bar under it: their centres from the island's top.
     static let rowCentre: CGFloat = 21
     static let barCentre: CGFloat = 40
-    static let barHeight: CGFloat = 6
-    /// A thin mark across the bar: the system's cap with the boost on, a headphone limit.
+    static let barHeight: CGFloat = 7
+    /// The light around the fill's tip, the bloom under the fill (a blur radius), the hot spot at the tip, and the
+    /// length of the fill's white-hot end.
+    static let tipGlow = CGSize(width: 150, height: 54)
+    static let bloom: CGFloat = 4
+    static let hotSpot: CGFloat = 18
+    static let tipLength: CGFloat = 22
+    /// A thin mark across the bar: a headphone limit.
     static let tick = CGSize(width: 2, height: 12)
-    /// With the XDR boost on, the system's cap sits at this share of the bar and the boost fills the rest.
-    static let capShare = 0.72
     /// A full pull past a wall widens the island this much to the right; subtle on purpose.
     static let stretchReach: CGFloat = 8
 
     // MARK: Song card
 
     static let card = CGSize(width: 376, height: 96)
+    /// How strongly the cover's lava lamp shows behind the song.
+    static let lavaStrength = 1.0
     static let cardRadius: CGFloat = 26
     static let cardInset: CGFloat = 12
     static let cover: CGFloat = 72
