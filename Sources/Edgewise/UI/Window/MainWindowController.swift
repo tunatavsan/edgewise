@@ -26,12 +26,21 @@ import os
 
     var isOpen: Bool { window?.isVisible == true }
 
+    /// An accessory app that turns regular while it runs got an empty glass square on its Dock tile: the Dock did not
+    /// draw the Liquid Glass icon from the bundle's asset catalog for it, though the same icon draws everywhere else.
+    /// The icon the system renders for the bundle is handed to the tile instead.
+    private static func giveDockIcon() {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        NSApp.applicationIconImage = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    }
+
     func show() {
         let reused = self.window != nil
         let window = self.window ?? makeWindow()
         self.window = window
         MainMenu.installIfNeeded(state: state, navigator: navigator, controller: self)
         NSApp.setActivationPolicy(.regular)
+        Self.giveDockIcon()
         if window.isMiniaturized { window.deminiaturize(nil) }
         // Ordered in even when macOS declines to make Edgewise the active app (an accessory app turning regular is not
         // always activated), so the window can never stay hidden behind a reopen that did nothing.

@@ -1,9 +1,10 @@
 import EdgewiseCore
 import SwiftUI
 
-/// A small looping picture of the gesture: a finger on a miniature trackpad doing what the zone answers (sliding along
-/// the edge, tapping, flicking, resting then sliding, double-tapping). Still, with an arrow, under Reduce Motion and
-/// in snapshots.
+/// A small picture of the gesture: a finger on a miniature trackpad doing what the zone answers (sliding along the
+/// edge, tapping, flicking, resting then sliding, double-tapping). It plays a few loops when the zone is chosen and
+/// again while the pointer is over it, then rests on its still pose: a loop left running redrew the window sixty
+/// times a second for as long as it stayed open. Still, with an arrow, under Reduce Motion and in snapshots.
 struct GestureIllustration: View {
     let zone: PadZone
     let settings: EdgewiseSettings
@@ -11,6 +12,11 @@ struct GestureIllustration: View {
     @Environment(\.isSnapshot) private var isSnapshot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @State private var playing = true
+    @State private var hovering = false
+
+    /// Loops played each time the zone is chosen or the pointer comes over the picture.
+    static let loops = 3.0
 
     /// Seconds per loop.
     private var period: Double {
@@ -33,16 +39,28 @@ struct GestureIllustration: View {
                     level: ZoneLevel(select: 1)
                 )
                 .frame(width: width, height: height)
-                if isSnapshot || reduceMotion {
+                if isSnapshot || reduceMotion || !playing {
                     finger(at: Self.stillTime(zone), size: CGSize(width: width, height: height), still: true)
+                        .transition(.opacity)
                 } else {
                     TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
                         finger(at: t, size: CGSize(width: width, height: height), still: false)
                     }
+                    .transition(.opacity)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: playing)
+        }
+        .onHover { hovering = $0 }
+        // Plays when the zone is chosen and whenever the pointer comes over it; the task restarts on either change.
+        .task(id: PlayKey(zone: zone, hovering: hovering)) {
+            guard !isSnapshot, !reduceMotion else { return }
+            playing = true
+            if hovering { return }
+            try? await Task.sleep(for: .seconds(period * Self.loops))
+            if !Task.isCancelled { playing = false }
         }
         .accessibilityElement()
         .accessibilityLabel(zone.gesture)
@@ -186,4 +204,10 @@ struct GestureIllustration: View {
         default: CGPoint(x: rect.midX, y: rect.midY)
         }
     }
+}
+
+/// What restarts the illustration's play.
+private struct PlayKey: Equatable {
+    let zone: PadZone
+    let hovering: Bool
 }
