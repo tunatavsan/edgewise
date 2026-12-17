@@ -71,6 +71,9 @@ final class LiveTouches: Sendable {
     func setLaunchAtLogin(_ on: Bool)
     /// Plays a haptic so the user can feel the strength setting.
     func playHaptic(_ haptic: Haptic)
+    /// Carries out an action as if a gesture had triggered it, with the same HUD and haptic feedback (the menu panel's
+    /// media buttons, Try buttons in the window).
+    func perform(_ action: Action)
     /// Shows a sample HUD so the user can see an appearance setting.
     func previewHUD(_ update: HUDUpdate)
     /// Re-attaches the trackpad and the event taps, as at launch.
