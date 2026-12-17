@@ -1,0 +1,201 @@
+import Foundation
+
+/// The top-edge scrub: a finger lands in the top strip, rests, then slides sideways. Tolerances are v1's measured ones
+/// (TopSeek). Frames fed to it have lifting contacts removed, so a contact that is missing has lifted.
+struct ScrubTracker: Sendable {
+    /// Dropping this far below where the finger landed calls the scrub off (v1: 0.16 of the height, about 12 mm).
+    var dropMillimetres = 12.0
+    /// Further than this from the top edge is off the strip altogether.
+    var leaveMillimetres = 35.0
+    var activationMillimetres = 3.0
+    /// Vertical travel may be at most this share of the sideways travel (0.75 took a recorded pointer move).
+    var straightness = 0.6
+    /// The finger may move this little while it rests.
+    var restToleranceMillimetres = 1.0
+    /// Another contact lower than this share of the height from the top is a resting thumb or palm, not a finger.
+    var restBand = 0.5
+    /// An armed finger that has not begun this long after arming was only resting.
+    var activationWindowMilliseconds = 800.0
+    /// The top edge lies under the space bar.
+    var keyQuietMilliseconds = 750.0
+    var maximumContactSize: Double
+    var surface: Surface
+
+    private enum Phase: Sendable { case resting, armed, began, over }
+
+    private struct Track: Sendable {
+        var id: Int
+        var down: Double
+        var startX: Double
+        var startY: Double
+        var x: Double
+        var y: Double
+        var phase = Phase.resting
+        var armedAt = 0.0
+        var beganX = 0.0
+        var lastMoved = 0.0
+        var maxSize: Double
+        var sinceKey: Double
+        /// Landed in a corner square: a tap there is the corner's to report, not a near miss for the scrub.
+        var inCorner = false
+    }
+
+    private var track: Track?
+    private var present: Set<Int> = []
+
+    init(thresholds: GestureThresholds, surface: Surface) {
+        maximumContactSize = thresholds.maxContactSize
+        self.surface = surface
+    }
+
+    mutating func configure(thresholds: GestureThresholds) { maximumContactSize = thresholds.maxContactSize }
+
+    /// The contact whose scrub has begun.
+    var beganID: Int? { track.flatMap { $0.phase == .began ? $0.id : nil } }
+    var isTracking: Bool { track != nil }
+
+    struct Result: Sendable {
+        var events: [ScrubEvent] = []
+        var verdicts: [GestureVerdict] = []
+        /// Contact and landing (time, x) of a scrub that began in this frame.
+        var began: (id: Int, down: Double, x: Double)?
+    }
+
+    /// Ends the running touch; a scrub that was armed or began is cancelled.
+    mutating func reset() -> [ScrubEvent] {
+        defer {
+            track = nil
+            present = []
+        }
+        guard let current = track, current.phase == .armed || current.phase == .began else { return [] }
+        return [.cancelled]
+    }
+
+    private func numbers(_ t: Track, time: Double) -> [String: Double] {
+        var values: [String: Double] = [
+            "startX": t.startX, "startY": t.startY,
+            "travelMillimetres": (t.x - t.startX) * surface.widthMillimetres,
+            "riseMillimetres": abs(t.y - t.startY) * surface.heightMillimetres,
+            "milliseconds": time - t.down, "maxSize": t.maxSize,
+        ]
+        if t.sinceKey.isFinite { values["sinceKeyMilliseconds"] = t.sinceKey }
+        return values
+    }
+
+    private func verdict(_ t: Track, time: Double, reason: String?) -> GestureVerdict {
+        GestureVerdict(
+            kind: .topScrub, time: time, accepted: reason == nil, reason: reason, label: nil,
+            numbers: numbers(t, time: time))
+    }
+
+    /// Feeds one frame. `edgeClaim` is the contact an edge slide owns; `sliding` is true while one runs.
+    mutating func feed(
+        _ frame: Frame, band: Double, restMilliseconds: Double, cornerMillimetres: Double?, edgeClaim: Int?, sliding: Bool
+    )
+        -> Result
+    {
+        let before = present
+        present = Set(frame.contacts.map(\.id))
+        var result = Result()
+
+        if var t = track {
+            guard let contact = frame.contacts.first(where: { $0.id == t.id }) else {
+                track = nil
+                switch t.phase {
+                case .began:
+                    result.events = [.ended]
+                    result.verdicts = [verdict(t, time: frame.time, reason: nil)]
+                case .armed:
+                    result.events = [.cancelled]
+                    result.verdicts = [verdict(t, time: frame.time, reason: "lifted")]
+                case .resting:
+                    if !t.inCorner { result.verdicts = [verdict(t, time: frame.time, reason: "short")] }
+                default: break
+                }
+                return result
+            }
+            t.x = contact.x
+            t.y = contact.y
+            t.maxSize = max(t.maxSize, contact.size)
+            if t.phase == .over {
+                track = t
+                return result
+            }
+            let others = frame.contacts.contains { $0.id != t.id && 1 - $0.y < restBand }
+            let dropped =
+                (t.startY - contact.y) * surface.heightMillimetres > dropMillimetres
+                || (1 - contact.y) * surface.heightMillimetres > leaveMillimetres
+            let stop: String? =
+                edgeClaim == t.id ? "slide" : others ? "secondFinger" : frame.buttonDown ? "button"
+                : contact.size > maximumContactSize ? "palm" : dropped ? "dropped" : nil
+            if let stop {
+                // Over without committing; armed or began owes its one `cancelled`.
+                if t.phase == .armed || t.phase == .began { result.events = [.cancelled] }
+                result.verdicts = [verdict(t, time: frame.time, reason: stop)]
+                t.phase = .over
+                track = t
+                return result
+            }
+            let travel = (contact.x - t.startX) * surface.widthMillimetres
+            let rise = abs(contact.y - t.startY) * surface.heightMillimetres
+            switch t.phase {
+            case .resting:
+                if hypot(travel, rise) > restToleranceMillimetres {
+                    // The pointer, moving from the moment the finger landed.
+                    result.verdicts = [verdict(t, time: frame.time, reason: "hurried")]
+                    t.phase = .over
+                } else if frame.time - t.down >= restMilliseconds {
+                    t.phase = .armed
+                    t.armedAt = frame.time
+                    result.events = [.armed]
+                }
+            case .armed:
+                if abs(travel) >= activationMillimetres && rise <= straightness * abs(travel) {
+                    t.phase = .began
+                    t.beganX = contact.x
+                    result.events = [.began]
+                    result.began = (t.id, t.down, t.startX)
+                } else if frame.time - t.armedAt > activationWindowMilliseconds {
+                    result.events = [.cancelled]
+                    result.verdicts = [verdict(t, time: frame.time, reason: "late")]
+                    t.phase = .over
+                }
+            case .began:
+                let moved = (contact.x - t.beganX) * surface.widthMillimetres
+                if moved != t.lastMoved {
+                    t.lastMoved = moved
+                    result.events = [.moved(moved)]
+                }
+            case .over: break
+            }
+            track = t
+            return result
+        }
+
+        // A new touch is followed only when it is the only one in the upper half and lands in the strip. A thumb or
+        // palm resting low on the pad does not count.
+        let landed = frame.contacts.filter { !before.contains($0.id) && 1 - $0.y <= band }
+        guard !landed.isEmpty else { return result }
+        let upper = frame.contacts.filter { 1 - $0.y < restBand }
+        for contact in landed {
+            var t = Track(
+                id: contact.id, down: frame.time, startX: contact.x, startY: contact.y, x: contact.x, y: contact.y,
+                maxSize: contact.size, sinceKey: frame.sinceKeyPress)
+            if let size = cornerMillimetres {
+                t.inCorner = (1 - contact.y) * surface.heightMillimetres <= size
+                    && min(contact.x, 1 - contact.x) * surface.widthMillimetres <= size
+            }
+            let reason: String? =
+                upper.count != 1 || !result.verdicts.isEmpty || track != nil ? "secondFinger"
+                : sliding ? "slide" : frame.buttonDown ? "button"
+                : frame.sinceKeyPress < keyQuietMilliseconds ? "typing"
+                : contact.size > maximumContactSize ? "palm" : nil
+            if let reason {
+                result.verdicts.append(verdict(t, time: frame.time, reason: reason))
+            } else {
+                track = t
+            }
+        }
+        return result
+    }
+}
