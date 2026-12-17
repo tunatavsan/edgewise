@@ -42,9 +42,9 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
   brightness or off; the top edge to window placement, app switcher, sound outputs, tabs or off.
 - **One display, above the Dock.** A single island of dark Liquid Glass at the bottom centre, through which the desktop
   still shows, that changes shape for whatever comes next: the volume with the output it plays through, brightness in
-  nits (gold past the system's cap), the song with its cover, progress and skip count, window places as a row of small
-  layouts (with an outline on the screen where the window will land, and restore to put it back), the switcher, and
-  short notices. It never takes focus or clicks. The keyboard's volume and brightness keys use it too. It is drawn at
+  nits (a second fill in flame past the system's cap), the song with its cover over a slow lava lamp in the cover's
+  colours, progress and skip count, window placement as a little screen with the chosen window lit (and an outline on
+  the screen where the window will land), the switcher, and short notices. It appears in place out of a blur. It never takes focus or clicks. The keyboard's volume and brightness keys use it too. It is drawn at
   up to 120 Hz.
 - **Haptics.** Ticks on the trackpad for steps, stops, ends, a finger arming the top edge and every action carried out.
   Three strengths.
@@ -62,7 +62,7 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
 | ![Settings](docs/images/settings-light.jpg) | ![Song card](docs/images/hud-song-card.png) |
 | ![Volume](docs/images/hud-volume.png) | ![Brightness boost](docs/images/hud-brightness-boost.png) |
 
-![Window placement: eight layouts in the island above the Dock, the outline on the left half of the screen](docs/images/hud-window-placement.png)
+![Window placement: the little screen in the island above the Dock with the top right quarter lit, the outline on the screen](docs/images/hud-window-placement.png)
 
 The pictures are rendered off screen with invented data (`Edgewise --snapshot-ui=<folder>` and `--snapshot-hud=<folder>`).
 
