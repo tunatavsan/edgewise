@@ -5,6 +5,7 @@ import KenarCore
 if CommandLine.arguments.contains("--release") { Pointer.runRelease() }
 if CommandLine.arguments.contains("--devices") { Devices.run(); exit(0) }
 if CommandLine.arguments.contains(where: { $0.hasPrefix("--now-playing") }) { MediaProbe.run(); exit(0) }
+if CommandLine.arguments.contains("--levels") { LevelProbe.run(); exit(0) }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 app.run()
