@@ -43,4 +43,30 @@ import Testing
         #expect(ScrubMath.position(millimetres: -30, step: 12, count: nil).index == -3)
         #expect(ScrubMath.position(millimetres: 9999, step: 12, count: nil).index == ScrubMath.maxTabSteps)
     }
+    // MARK: Window placement
+
+    @Test func theDefaultStepReachesEveryPlacementSlotOnThePad() {
+        let count = PlacementStrip.standard.count
+        let start = ScrubMath.placementStart
+        let step = TopSettings().stepMillimetres
+        // The default is kept: four slots to the right lie at 42 mm, three to the left at 30 mm.
+        #expect(ScrubMath.placementStep(step, count: count, start: start) == step)
+        #expect(ScrubMath.placementPosition(millimetres: 42, step: step, count: count, start: start).index == count - 1)
+        #expect(ScrubMath.placementPosition(millimetres: -30, step: step, count: count, start: start).index == 0)
+        // Half the pad (about 62 mm) is well beyond either end.
+        let halfPad = Surface.macBookPro14.widthMillimetres / 2
+        #expect(ScrubMath.placementReachMillimetres < halfPad - 10)
+    }
+
+    @Test func aLongStepIsShortenedSoTheEndsStayReachable() {
+        let count = PlacementStrip.standard.count
+        let start = ScrubMath.placementStart
+        for step in stride(from: TopSettings.stepRange.lowerBound, through: TopSettings.stepRange.upperBound, by: 1) {
+            let reach = ScrubMath.placementReachMillimetres
+            #expect(ScrubMath.placementPosition(millimetres: reach, step: step, count: count, start: start).index == count - 1)
+            #expect(ScrubMath.placementPosition(millimetres: -reach, step: step, count: count, start: start).index == 0)
+        }
+        // Other strips keep the setting as it is.
+        #expect(ScrubMath.position(millimetres: 45, step: 25, count: 8, start: 3).index == 5)
+    }
 }

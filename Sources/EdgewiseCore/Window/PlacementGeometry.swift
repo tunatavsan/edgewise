@@ -1,18 +1,70 @@
 import CoreGraphics
 import Foundation
 
-/// The geometry of window placement, without any window or screen: where the three layouts land, which screen holds a
-/// window, and how AppKit's coordinates (origin at the bottom left of the primary display, y up) turn into the
-/// Accessibility API's (origin at the top left of the primary display, y down).
+/// Where a layout puts a window. The names match the HUD's `PlacementHUD.Layout`, which adds `restore`.
+public enum WindowLayout: String, Sendable, Equatable, CaseIterable {
+    case leftHalf, fill, rightHalf
+    case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
+    case topHalf, bottomHalf, topLeft, topRight, bottomLeft, bottomRight
+    /// A smaller window in the middle of the area.
+    case center
+}
+
+/// The geometry of window placement, without any window or screen: where each layout lands, where a window the app
+/// would not resize goes, which screen holds a window, and how AppKit's coordinates (origin at the bottom left of the
+/// primary display, y up) turn into the Accessibility API's (origin at the top left of the primary display, y down).
 public enum PlacementGeometry {
-    /// Left half, whole area, right half of `area` (a screen's visible frame), in that order. Both halves share the
-    /// width exactly: an odd width gives the extra point to the right half, so nothing is left between them.
+    /// A `center` window is at most this share of the area's width and height (and never larger than the window was).
+    public static let centerWidthShare: CGFloat = 0.6
+    public static let centerHeightShare: CGFloat = 0.75
+
+    /// Where `layout` puts a window in `area` (a screen's visible frame, AppKit coordinates).
+    ///
+    /// `gap` is the system's tiled-window margin. It is kept from the area's edges and between neighbouring tiles, so a
+    /// left half and a right half leave exactly `gap` between them and a left two thirds meets a right third the same
+    /// way, as macOS's own tiling does. Widths and heights are whole points; the right column and the top row take the
+    /// leftover point, so neighbours always meet exactly. `window` is the window's current size, which `center` keeps
+    /// in each direction where it is the smaller.
+    public static func target(
+        for layout: WindowLayout, in area: CGRect, gap: CGFloat = 0, window: CGSize? = nil
+    ) -> CGRect {
+        let gap = usableGap(gap, in: area)
+        let inner = area.insetBy(dx: gap, dy: gap)
+        if layout == .center { return centered(in: area, inner: inner, window: window) }
+        let columns = horizontal(layout, start: inner.minX, length: inner.width, gap: gap)
+        let rows = vertical(layout, start: inner.minY, length: inner.height, gap: gap)
+        return CGRect(x: columns.start, y: rows.start, width: columns.end - columns.start, height: rows.end - rows.start)
+    }
+
+    /// Left half, whole area, right half of `area`, without margins: the three the strip offered first.
     public static func targets(in area: CGRect) -> [CGRect] {
-        let leftWidth = (area.width / 2).rounded(.down)
-        let left = CGRect(x: area.minX, y: area.minY, width: leftWidth, height: area.height)
-        let right = CGRect(
-            x: area.minX + leftWidth, y: area.minY, width: area.width - leftWidth, height: area.height)
-        return [left, area, right]
+        [target(for: .leftHalf, in: area), target(for: .fill, in: area), target(for: .rightHalf, in: area)]
+    }
+
+    /// Where a window of `size` goes when the app would not take the target's size (a minimum or maximum size, size
+    /// increments as Terminal has, or no resizing at all): centred on `target`, so a smaller window stays inside it. A
+    /// window larger than the target is kept inside `area` (the visible frame) so it never hangs off the screen; one
+    /// larger than the area itself keeps its left edge and its title bar (top edge) on screen.
+    public static func fitted(_ size: CGSize, to target: CGRect, in area: CGRect) -> CGRect {
+        var x = (target.midX - size.width / 2).rounded()
+        var y = (target.midY - size.height / 2).rounded()
+        if size.width >= area.width {
+            x = area.minX
+        } else {
+            x = min(max(x, area.minX), area.maxX - size.width)
+        }
+        if size.height >= area.height {
+            y = area.maxY - size.height
+        } else {
+            y = min(max(y, area.minY), area.maxY - size.height)
+        }
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// Whether two frames are the same within `tolerance` points on every edge.
+    public static func matches(_ a: CGRect, _ b: CGRect, tolerance: CGFloat) -> Bool {
+        abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance && abs(a.maxX - b.maxX) <= tolerance
+            && abs(a.maxY - b.maxY) <= tolerance
     }
 
     /// The index of the screen that holds `window`: the one it overlaps most, or, for a window on none of them, the one
@@ -44,5 +96,60 @@ public enum PlacementGeometry {
     /// The inverse of `accessibilityRect(fromAppKit:primary:)`.
     public static func appKitRect(fromAccessibility rect: CGRect, primary: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: primary.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    // MARK: Pieces
+
+    /// A margin that leaves the area usable: never negative, never more than an eighth of its shorter side.
+    private static func usableGap(_ gap: CGFloat, in area: CGRect) -> CGFloat {
+        guard gap.isFinite else { return 0 }
+        return max(0, min(gap, min(area.width, area.height) / 8))
+    }
+
+    /// The columns: halves split what is left after one gap, thirds what is left after two. The cuts are whole points
+    /// from the left, so the last column takes the leftover.
+    private static func horizontal(
+        _ layout: WindowLayout, start: CGFloat, length: CGFloat, gap: CGFloat
+    ) -> (start: CGFloat, end: CGFloat) {
+        let end = start + length
+        let half = ((length - gap) / 2).rounded(.down)
+        let third = ((length - 2 * gap) / 3).rounded(.down)
+        let firstCut = start + third
+        let secondCut = firstCut + gap + third
+        switch layout {
+        case .leftHalf, .topLeft, .bottomLeft: return (start, start + half)
+        case .rightHalf, .topRight, .bottomRight: return (start + half + gap, end)
+        case .leftThird: return (start, firstCut)
+        case .centerThird: return (firstCut + gap, secondCut)
+        case .rightThird: return (secondCut + gap, end)
+        case .leftTwoThirds: return (start, secondCut)
+        case .rightTwoThirds: return (firstCut + gap, end)
+        case .fill, .topHalf, .bottomHalf, .center: return (start, end)
+        }
+    }
+
+    /// The rows, in AppKit's y-up terms: the bottom half starts at the area's bottom edge, the top half takes the
+    /// leftover point.
+    private static func vertical(
+        _ layout: WindowLayout, start: CGFloat, length: CGFloat, gap: CGFloat
+    ) -> (start: CGFloat, end: CGFloat) {
+        let half = ((length - gap) / 2).rounded(.down)
+        switch layout {
+        case .bottomHalf, .bottomLeft, .bottomRight: return (start, start + half)
+        case .topHalf, .topLeft, .topRight: return (start + half + gap, start + length)
+        default: return (start, start + length)
+        }
+    }
+
+    private static func centered(in area: CGRect, inner: CGRect, window: CGSize?) -> CGRect {
+        var width = min((area.width * centerWidthShare).rounded(.down), inner.width)
+        var height = min((area.height * centerHeightShare).rounded(.down), inner.height)
+        if let window, window.width > 0, window.height > 0 {
+            width = min(width, window.width.rounded())
+            height = min(height, window.height.rounded())
+        }
+        let x = (area.midX - width / 2).rounded(.down)
+        let y = (area.midY - height / 2).rounded(.down)
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// The top-edge scrub's position: which item the finger is on, and how far it leads toward the next.
 public enum ScrubMath {
     /// `count` is the number of items for a strip, nil for tabs (steps either way, no ends). `start` is the item the
-    /// finger begins on (the middle layout of window placement, the current output); a strip clamps to
+    /// finger begins on (fill for window placement, the current output); a strip clamps to
     /// `0...count - 1` whatever the start.
     public static func position(
         millimetres: Double, step: Double, count: Int?, start: Int = 0
@@ -19,8 +19,30 @@ public enum ScrubMath {
         return (index, min(max(raw - Double(index - start), -1), 1))
     }
 
-    /// Window placement lists three layouts (left half, fill, right half) and begins on the middle one.
-    public static let placementStart = 1
+    /// Window placement begins on fill, in the middle of its strip.
+    public static var placementStart: Int { PlacementStrip.start(of: PlacementStrip.standard) }
+
+    /// The farthest window placement slot must be reached within this much sideways travel. The pad is about 125 mm
+    /// wide and the finger rests near its middle, so about 60 mm lie on either side; 45 mm leaves room for a finger
+    /// that rests 10 mm off the middle and for the travel that starts the scrub.
+    public static let placementReachMillimetres = 45.0
+
+    /// The step window placement uses: the setting, made shorter when it would put the farthest slot beyond
+    /// `placementReachMillimetres` (a slot is chosen from half a step before it). The default 12 mm is left as it is:
+    /// the slot four steps away is chosen at 42 mm.
+    public static func placementStep(_ step: Double, count: Int, start: Int) -> Double {
+        let farthest = max(start, count - 1 - start)
+        guard farthest > 0 else { return step }
+        return min(step, placementReachMillimetres / (Double(farthest) - 0.5))
+    }
+
+    /// The position along the window placement strip: `position` with `placementStep`.
+    public static func placementPosition(
+        millimetres: Double, step: Double, count: Int, start: Int
+    ) -> (index: Int, lead: Double) {
+        position(
+            millimetres: millimetres, step: placementStep(step, count: count, start: start), count: count, start: start)
+    }
 
     /// A tab scrub moves at most this many tabs.
     public static let maxTabSteps = 40

@@ -554,24 +554,24 @@ import os
 
     /// The finger lifted from a window placement scrub: move the window, then say how it went.
     private func placementCommitted(_ commit: ScrubCommit) {
-        let plan = commit.placement ?? system.pendingPlacement
-            ?? PlacementPlan(targets: [], screen: nil, appName: nil, failure: "No window to place")
-        let layouts = PlacementHUD.Layout.standard
-        let position = ScrubMath.position(
-            millimetres: commit.millimetres, step: commit.step, count: layouts.count, start: ScrubMath.placementStart)
+        let plan = commit.placement ?? system.pendingPlacement ?? .unavailable("No window to place")
+        let position = ScrubMath.placementPosition(
+            millimetres: commit.millimetres, step: commit.step, count: plan.layouts.count, start: plan.start)
         let failure = plan.failure ?? system.commitScrub(.windowPlacement, item: nil, steps: position.index)
         relay.send(
             .placement(
                 PlacementHUD(
-                    layouts: layouts, selected: position.index, lead: 0, phase: failure == nil ? .committed : .cancelled,
-                    targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: failure)))
+                    layouts: plan.layouts, selected: position.index, lead: 0,
+                    phase: failure == nil ? .committed : .cancelled, targets: plan.targets, screen: plan.screen,
+                    appName: plan.appName, failure: failure)))
         haptics.play(failure == nil ? .confirm : .limit)
-        let name = plan.appName ?? "window"
-        let words = ["left half", "full screen", "right half"]
+        let name = plan.appName ?? "Window"
+        let layout = plan.layouts.indices.contains(position.index) ? plan.layouts[position.index] : .fill
+        let done = layout == .restore ? "\(name) put back" : "\(name) to \(layout.title.lowercased())"
         log(
             GestureLogEntry(
-                title: "Top edge", detail: failure ?? "\(name) to \(words[position.index])",
-                symbol: TopMode.windowPlacement.symbol, accepted: failure == nil))
+                title: "Top edge", detail: failure ?? done, symbol: TopMode.windowPlacement.symbol,
+                accepted: failure == nil))
         Self.log.info("placement: \(failure ?? "done", privacy: .public)")
     }
 
