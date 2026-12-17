@@ -167,13 +167,15 @@ import os
         let (input, media, levels) = (input, media, levels)
         let health = DispatchSource.makeTimerSource(queue: upkeep)
         health.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(200))
-        health.setEventHandler { [weak self] in
+        // `@Sendable` keeps both handlers off the main actor: they run on `upkeep`, and a handler left main-actor
+        // isolated traps there on its first tick (Swift 6 checks the isolation of closures handed to Dispatch).
+        health.setEventHandler { @Sendable [weak self] in
             let sample = Engine.sampleHealth(input: input, media: media)
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.applyHealth(sample) } }
         }
         let readout = DispatchSource.makeTimerSource(queue: upkeep)
         readout.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(50))
-        readout.setEventHandler { [weak self] in
+        readout.setEventHandler { @Sendable [weak self] in
             let value = levels.readout()
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.setLevels(value) } }
         }

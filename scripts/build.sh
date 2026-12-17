@@ -49,4 +49,16 @@ if [[ "${1:-}" == "--install" ]]; then
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TARGET"
     open "$TARGET"
     echo "Installed $TARGET"
+    # The app must still be running a few seconds later, idle, with no isolation trap in its log.
+    sleep 4
+    PID="$(pgrep -x Edgewise || true)"
+    TRAPS="$(/usr/bin/log show --last 10s --predicate 'process == "Edgewise"' 2>/dev/null | grep -c 'BUG IN CLIENT' || true)"
+    CPU="$([[ -n "$PID" ]] && ps -o %cpu= -p "$PID" | tr -d ' ' || echo 0)"
+    if [[ -z "$PID" || "$TRAPS" != "0" || "${CPU%.*}" -gt 50 ]]; then
+        echo "error: Edgewise is not healthy after launch (pid ${PID:-none}, cpu ${CPU}%, traps $TRAPS)" >&2
+        [[ -n "$PID" ]] && kill -9 "$PID"
+        "$APP/Contents/MacOS/Edgewise" --release >/dev/null
+        exit 1
+    fi
+    echo "Running as process $PID, cpu ${CPU}%"
 fi

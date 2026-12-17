@@ -21,6 +21,11 @@ enum Pointer {
 
     private static let state = Mutex<State>(State())
     private static let queue = DispatchQueue(label: "edgewise.pointer", qos: .userInteractive)
+    /// Whether the pointer may be dissociated right now: set before CoreGraphics is told to hold it, cleared after it
+    /// is handed back. Lock-free, so the crash handler can read it.
+    private static let dissociated = Atomic<Bool>(false)
+    /// Set by the first crash signal, so the window server is called at most once on the way down.
+    private static let crashing = Atomic<Bool>(false)
     /// Uptime in nanoseconds of the last touch frame; written by the touch callback.
     private static let lastFrame = Atomic<UInt64>(0)
     /// How long frames may stay away while frozen before the pointer is handed back.
@@ -71,6 +76,7 @@ enum Pointer {
             CGWarpMouseCursorPosition(point)
             // A warp holds back local mouse events for a moment; associating again ends that at once.
             CGAssociateMouseAndMouseCursorPosition(1)
+            dissociated.store(false, ordering: .sequentiallyConsistent)
         }
     }
 
@@ -84,6 +90,7 @@ enum Pointer {
     static func releaseNow() {
         endFreeze()
         CGAssociateMouseAndMouseCursorPosition(1)
+        dissociated.store(false, ordering: .sequentiallyConsistent)
     }
 
     /// `--release`: a safety valve for a pointer a previous run left dissociated.
@@ -106,7 +113,13 @@ enum Pointer {
 
     /// Applies what is wanted now; runs on the queue.
     private static func apply() {
-        CGAssociateMouseAndMouseCursorPosition(isFrozen ? 0 : 1)
+        if isFrozen {
+            dissociated.store(true, ordering: .sequentiallyConsistent)
+            CGAssociateMouseAndMouseCursorPosition(0)
+        } else {
+            CGAssociateMouseAndMouseCursorPosition(1)
+            dissociated.store(false, ordering: .sequentiallyConsistent)
+        }
     }
 
     private static func watchdogTick() {
@@ -150,9 +163,12 @@ enum Pointer {
         }
     }
 
-    /// On a fatal signal, frees the pointer and re-raises the signal so the crash report still happens. The call is
-    /// not async-signal-safe; it runs only on the way down, when the alternative is a dissociated pointer. The
-    /// alternate stack is the main thread's (signal stacks are per thread): a stack overflow elsewhere skips it.
+    /// On a fatal signal, frees the pointer and re-raises the signal so the process dies and the crash report still
+    /// happens. Darwin ignores SA_RESETHAND for SIGTRAP and SIGILL, and a Swift trap is SIGTRAP: the handler puts the
+    /// default action back itself, or the re-raise would land in it again forever (the process spinning, calling the
+    /// window server on every pass, the whole Mac stalling). The window server call is not async-signal-safe and can
+    /// block in a crashing process, so it is made at most once and only while the pointer may be held. The alternate
+    /// stack is the main thread's (signal stacks are per thread): a stack overflow elsewhere skips it.
     private static func installCrashHandlers() {
         let size = 64 * 1024
         var stack = stack_t(ss_sp: UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16), ss_size: size, ss_flags: 0)
@@ -160,7 +176,11 @@ enum Pointer {
         for code in [SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGABRT, SIGFPE] {
             var action = sigaction()
             action.__sigaction_u.__sa_handler = { signalNumber in
-                CGAssociateMouseAndMouseCursorPosition(1)
+                signal(signalNumber, SIG_DFL)
+                if !Pointer.crashing.exchange(true, ordering: .sequentiallyConsistent),
+                    Pointer.dissociated.load(ordering: .sequentiallyConsistent) {
+                    CGAssociateMouseAndMouseCursorPosition(1)
+                }
                 raise(signalNumber)
             }
             sigemptyset(&action.sa_mask)
