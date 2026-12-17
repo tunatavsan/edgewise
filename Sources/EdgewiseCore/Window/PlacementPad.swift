@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 
 /// Window placement chosen like a joystick: the finger rests in the top strip until the ready tick, then the way it
-/// moves from where it rested picks the layout. Within a small dead zone it is the middle (fill, or back again when
-/// the window already fills the screen); otherwise one of eight directions by angle: halves along the axes, quarters
+/// moves from where it rested picks the layout. Within a small dead zone it is the middle (fill, or shrink to the
+/// middle, proportions kept, when the window already fills the screen); otherwise one of eight directions by angle: halves along the axes, quarters
 /// on the diagonals.
 public enum PlacementPad {
     /// What the finger points at. The raw values are the order of `PlacementHUD.layouts`: the middle first, then the
@@ -127,10 +127,39 @@ public enum PlacementPad {
     public enum Middle: String, Sendable, Equatable {
         /// The window does not fill the screen: fill it.
         case fill
-        /// It fills the screen, and Edgewise remembers where it was before: put it back there.
-        case restore
-        /// It fills the screen and nothing is remembered: a smaller window in the middle.
+        /// It fills the screen: shrink it to the middle, keeping its proportions (`centred`).
         case center
+    }
+
+    /// A filled window with nothing remembered shrinks to this share of its size in each direction.
+    public static let shrinkShare: CGFloat = 0.72
+
+    /// Where the middle puts a window that fills `area`: centred, at the size it had before Edgewise placed it
+    /// (`remembered`, the original frame's size, unless that filled the area too), else at `shrinkShare` of its
+    /// current size, so each window keeps its own
+    /// proportions instead of every window taking one shape. Scaled down evenly, if needed, to fit inside the area less
+    /// `gap` on every side; whole points.
+    public static func centred(window: CGSize, remembered: CGSize?, in area: CGRect, gap: CGFloat = 0) -> CGRect {
+        let inner = PlacementGeometry.target(for: .fill, in: area, gap: gap)
+        var size: CGSize
+        // A remembered frame that itself filled the area (a window filled by hand, then centred) would not shrink
+        // anything: the share is used then, so fill and center keep taking turns.
+        if let remembered, remembered.width > 0, remembered.height > 0,
+            remembered.width < inner.width - fillTolerance || remembered.height < inner.height - fillTolerance
+        {
+            size = remembered
+        } else {
+            size = CGSize(width: window.width * shrinkShare, height: window.height * shrinkShare)
+        }
+        if size.width <= 0 || size.height <= 0 || !size.width.isFinite || !size.height.isFinite {
+            size = CGSize(width: inner.width * shrinkShare, height: inner.height * shrinkShare)
+        }
+        let fit = min(1, inner.width / size.width, inner.height / size.height)
+        let width = min((size.width * fit).rounded(), inner.width)
+        let height = min((size.height * fit).rounded(), inner.height)
+        let x = (area.midX - width / 2).rounded(.down)
+        let y = (area.midY - height / 2).rounded(.down)
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     /// A frame within this many points of the visible frame (or of the fill target with margins) on every edge fills
@@ -172,9 +201,7 @@ public enum PlacementPad {
                 forget = true
             }
         }
-        let middle: Middle =
-            !fills(window: window, area: area, gap: gap, memory: restorable) ? .fill
-            : restorable != nil ? .restore : .center
+        let middle: Middle = fills(window: window, area: area, gap: gap, memory: restorable) ? .center : .fill
         let slots = Choice.allCases.map { choice -> PlacementStrip.Slot in
             if let layout = choice.layout {
                 return PlacementStrip.Slot(
@@ -184,12 +211,11 @@ public enum PlacementPad {
             case .fill:
                 return PlacementStrip.Slot(
                     layout: .fill, restores: false, target: PlacementGeometry.target(for: .fill, in: area, gap: gap))
-            case .restore:
-                return PlacementStrip.Slot(layout: .fill, restores: true, target: restorable!.original)
             case .center:
                 return PlacementStrip.Slot(
                     layout: .center, restores: false,
-                    target: PlacementGeometry.target(for: .center, in: area, gap: gap, window: window.size))
+                    target: centred(
+                        window: window.size, remembered: restorable?.original.size, in: area, gap: gap))
             }
         }
         return Plan(slots: slots, middle: middle, forget: forget)
