@@ -151,8 +151,8 @@ enum Pointer {
     }
 
     /// On a fatal signal, frees the pointer and re-raises the signal so the crash report still happens. The call is
-    /// not async-signal-safe; it runs only on the way down, when the alternative is a dissociated pointer. An
-    /// alternate stack lets it run after a stack overflow too.
+    /// not async-signal-safe; it runs only on the way down, when the alternative is a dissociated pointer. The
+    /// alternate stack is the main thread's (signal stacks are per thread): a stack overflow elsewhere skips it.
     private static func installCrashHandlers() {
         let size = 64 * 1024
         var stack = stack_t(ss_sp: UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16), ss_size: size, ss_flags: 0)

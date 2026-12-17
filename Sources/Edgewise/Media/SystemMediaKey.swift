@@ -33,9 +33,12 @@ enum SystemMediaKey {
         }
     }
 
-    /// Sends the key for `command`; false when it has none or nothing would take it.
+    /// Posting a key event needs Accessibility; without it the post is dropped without an error.
+    static var canPost: Bool { CGPreflightPostEventAccess() }
+
+    /// Sends the key for `command`; false when it has none, nothing would take it, or posting is not allowed.
     @MainActor static func press(_ command: MediaCommand) -> Bool {
-        guard let key = key(for: command), hasListener() else { return false }
+        guard canPost, let key = key(for: command), hasListener() else { return false }
         post(key, down: true)
         post(key, down: false)
         return true

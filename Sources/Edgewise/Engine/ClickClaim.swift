@@ -10,20 +10,33 @@ import Synchronization
 /// - tap to click is on (otherwise every click is a press);
 /// - each tap owes at most one click.
 ///
-/// A click that arrives before the engine has handled the lifting frame goes through as an ordinary click.
+/// A click that arrives before the engine has handled the lifting frame goes through as an ordinary click, and the
+/// tap then owes nothing: otherwise the next, unrelated click inside the window would pay for it.
+///
+/// Known limit: a click from another device (a mouse) inside the window after a tap that acted, with no finger on the
+/// trackpad, is taken back too; macOS gives no public way to tell its source from a tap's.
 final class ClickClaim: Sendable {
     static let windowSeconds = 0.15
 
     private struct State {
         var owedAt: Double?
         var fingersDown = 0
+        /// The last left mouse-down that went through with no finger down and nothing owed.
+        var freeClickAt: Double?
     }
 
     private let state = Mutex(State())
 
     /// A tap that will act has just lifted. Engine queue.
     func owe(at uptime: Double = ProcessInfo.processInfo.systemUptime) {
-        state.withLock { $0.owedAt = uptime }
+        state.withLock { current in
+            // This tap's click already went through, before the engine saw the lift.
+            if let free = current.freeClickAt, uptime - free >= 0, uptime - free <= Self.windowSeconds {
+                current.freeClickAt = nil
+                return
+            }
+            current.owedAt = uptime
+        }
     }
 
     /// Fingers on the trackpad in the newest frame, lifting ones not counted. Engine queue.
@@ -39,7 +52,10 @@ final class ClickClaim: Sendable {
     /// The guard's question for a left mouse-down: true takes the click back. Event-tap thread; never waits.
     func take(tapToClick: Bool, at uptime: Double = ProcessInfo.processInfo.systemUptime) -> Bool {
         state.withLock { current in
-            guard let owed = current.owedAt else { return false }
+            guard let owed = current.owedAt else {
+                if tapToClick, current.fingersDown == 0 { current.freeClickAt = uptime }
+                return false
+            }
             current.owedAt = nil
             let age = uptime - owed
             return tapToClick && age >= 0 && age <= Self.windowSeconds && current.fingersDown == 0

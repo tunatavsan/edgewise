@@ -94,6 +94,7 @@ Edgewise reads touches and drives haptics with no permission at all. It asks for
 | The keyboard's volume and brightness keys handled by Edgewise (with its own display) | Slides on the left and right edges |
 | Taking back the click macOS makes of a bottom-strip tap (tap to click) | The bottom strip's taps and flicks, but with tap to click on, macOS also clicks under the pointer |
 | Actions that press a keyboard shortcut | Every other action in the library |
+| The media-key fallback, for a player that does not take the system's media command | Media commands through the system's media controls |
 | Tab switching on the top edge | App switching on the top edge |
 | | Haptics, the display, calibration |
 

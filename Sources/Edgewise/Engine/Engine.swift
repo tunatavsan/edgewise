@@ -343,7 +343,7 @@ import os
             logAction(action, trigger: trigger, failure: nil)
         default:
             let failure = system.perform(action)
-            if let failure { Self.log.info("\(action.title, privacy: .public) failed: \(failure, privacy: .public)") }
+            if let failure { Self.log.info("\(action.logTitle, privacy: .public) failed: \(failure, privacy: .public)") }
             relay.send(.toast(ActionToast(symbol: action.symbol, title: action.title, failure: failure)))
             haptics.play(failure == nil ? .confirm : .limit)
             logAction(action, trigger: trigger, failure: failure)
@@ -408,6 +408,8 @@ import os
         _ result: MediaResult, action: Action, trigger: Trigger?, side: Double?, wasPlaying: Bool, skipped: Double?,
         total: Double?
     ) {
+        // A late answer (the player took its time) must not show anything or buzz while calibration runs.
+        guard !calibrator.isRunning else { return }
         switch result {
         case .done(let position):
             guard var item = state.nowPlaying else {

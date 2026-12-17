@@ -223,7 +223,7 @@ enum SystemActionRoute: Equatable, Sendable {
             return Self.press(keyCode: CGKeyCode(combo.keyCode), flags: CGEventFlags(rawValue: combo.modifiers), times: 1)
         }
         let route = SystemActionRoute.resolve(action)
-        actionLog.info("\(action.title, privacy: .public): \(route.summary, privacy: .public)")
+        actionLog.info("\(action.logTitle, privacy: .public): \(route.summary, privacy: .public)")
         return route.run()
     }
 
@@ -288,5 +288,13 @@ enum SystemActionRoute: Equatable, Sendable {
             }
         }
         return nil
+    }
+}
+
+extension Action {
+    /// The title for the log: the user's shortcut names stay out of it.
+    var logTitle: String {
+        if case .runShortcut = self { return "Run shortcut" }
+        return title
     }
 }

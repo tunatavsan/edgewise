@@ -13,7 +13,8 @@ Principles that apply to all of them:
 - **Signatures are checked by use, not trusted.** Where a layout or a type matters (the touch record, the glass's integer
   keys), the code checks it before acting and stops rather than acts on garbage.
 - **A missing piece costs only the feature that needs it.** The table at the end says which.
-- Anything that can be done with a public API is. Private interfaces are used for the five jobs above and nothing else.
+- Anything that can be done with a public API is. Private interfaces are used for the four jobs above and for the few system actions in the table at the end (Dock
+  gestures, locking the screen, the glass look), and nothing else.
 
 ## MultitouchSupport (raw touches and haptics)
 
@@ -69,7 +70,9 @@ three cues wait in the queue.
 - **The record layout changes:** each record is checked (`TouchRecord.isPlausible`: a known state, finite numbers, positions
   within -0.1 to 1.1, a sane size, a contact count of 32 or fewer). An implausible frame is dropped and never passed on.
   After 8 implausible frames in a row the reader stops, logs the reason and the UI says "The trackpad's touch records no
-  longer look as expected: macOS may have changed their layout." No gesture is recognised from bad data.
+  longer look as expected: macOS may have changed their layout." No gesture is recognised from bad data. One limit: the
+  callback does not say how long its buffer is, so a record that shrank below 96 bytes would be read past its end before
+  the check could reject it; a change of that kind needs a new release.
 - **An actuator symbol is missing, or an actuation fails:** no haptics; everything else works. A failed actuation makes
   Edgewise look the trackpad up again on the next cue. `--devices` reports whether an actuator can be created without
   actuating.
@@ -134,8 +137,8 @@ unrestricted. Edgewise therefore reads through `/usr/bin/perl` (see [ARCHITECTUR
 through the same helper, with fallbacks. The declarations follow WebKit's BSD-licensed `MediaRemoteSPI.h`; no third-party
 code is copied.
 
-Functions, looked up in `Sources/EdgewiseNowPlaying/EdgewiseNowPlaying.c` (and the first one also in
-`Sources/Edgewise/Media/SystemMediaKey.swift`):
+Functions, looked up in `Sources/EdgewiseNowPlaying/EdgewiseNowPlaying.c` (and
+`MRMediaRemoteSendCommand` also in `Sources/Edgewise/Media/SystemMediaKey.swift`):
 
 | Symbol | Used for |
 |---|---|

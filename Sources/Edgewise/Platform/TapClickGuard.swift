@@ -11,8 +11,7 @@ private let guardLog = Logger(subsystem: "com.tavsan.edgewise", category: "taps"
 ///
 /// The decision belongs to the engine, which knows whether a tap was just used: `claim` is called on this thread
 /// for every left mouse-down, with the trackpad's tap to click setting, and returns true to take the click back. It
-/// may wait briefly for a finger that is lifting right now (v1 waited up to 45 ms); it must not wait for the main
-/// thread.
+/// answers from what the engine has already seen and never waits.
 final class TapClickGuard: @unchecked Sendable {
     typealias Claim = @Sendable (_ tapToClick: Bool) -> Bool
 
@@ -75,7 +74,11 @@ final class TapClickGuard: @unchecked Sendable {
             // cannot stall a click.
             let created = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
             created.schedule(deadline: .now(), repeating: 5)
-            created.setEventHandler { [core] in core.tapToClick.withLock { $0 = Self.tapToClickEnabled() } }
+            created.setEventHandler { [core] in
+                // Read first, then lock: the lock is held only for the store, never across the IPC.
+                let enabled = Self.tapToClickEnabled()
+                core.tapToClick.withLock { $0 = enabled }
+            }
             created.resume()
             timer = created
         }

@@ -9,6 +9,8 @@ final class MediaController: MediaControlling, @unchecked Sendable {
     private static let answerTimeoutSeconds = 2.0
     private static let firstRestartDelaySeconds = 0.5
     private static let longestRestartDelaySeconds = 30.0
+    /// A helper that lived this long was healthy: the next restart starts the backoff again from the first delay.
+    private static let stableSeconds = 10.0
 
     // Everything below is touched only on `queue`.
     private let queue = DispatchQueue(label: "Edgewise media", qos: .userInitiated)
@@ -20,6 +22,7 @@ final class MediaController: MediaControlling, @unchecked Sendable {
     private var buffer = Data()
     private var healthy = false
     private var restartDelay = MediaController.firstRestartDelaySeconds
+    private var launchedAt: Double?
     private var generation = 0
     private var nextCommandID = 1
     private var waiting: [Int: Waiting] = [:]
@@ -90,6 +93,8 @@ final class MediaController: MediaControlling, @unchecked Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         process.arguments = ["-e", Self.script, dylib.path]
+        // Nothing from the app's environment: PERL5OPT and PERL5LIB would make perl load other code before ours.
+        process.environment = ["PATH": "/usr/bin:/bin"]
         let stdin = Pipe()
         let stdout = Pipe()
         process.standardInput = stdin
@@ -100,7 +105,10 @@ final class MediaController: MediaControlling, @unchecked Sendable {
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty {
+                // End of file: the helper is gone. Closing here, on the handler's own thread, frees the descriptor
+                // (one leaked per restart otherwise) without racing a read in flight.
                 handle.readabilityHandler = nil
+                try? handle.close()
                 return
             }
             guard let self else { return }
@@ -113,10 +121,19 @@ final class MediaController: MediaControlling, @unchecked Sendable {
         do {
             try process.run()
         } catch {
+            stdout.fileHandleForReading.readabilityHandler = nil
+            for handle in [stdout.fileHandleForReading, stdout.fileHandleForWriting, stdin.fileHandleForReading,
+                stdin.fileHandleForWriting]
+            {
+                try? handle.close()
+            }
             scheduleRestart()
             return
         }
+        // A write to a helper that has just died fails with EPIPE instead of killing the app with SIGPIPE.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         self.process = process
+        launchedAt = ProcessInfo.processInfo.systemUptime
         input = stdin.fileHandleForWriting
         buffer = Data()
     }
@@ -131,6 +148,10 @@ final class MediaController: MediaControlling, @unchecked Sendable {
     }
 
     private func helperExited() {
+        if let launchedAt, ProcessInfo.processInfo.systemUptime - launchedAt >= Self.stableSeconds {
+            restartDelay = Self.firstRestartDelaySeconds
+        }
+        launchedAt = nil
         shutDownHelper()
         healthy = false
         let hadReport = current != nil
@@ -186,7 +207,6 @@ final class MediaController: MediaControlling, @unchecked Sendable {
             return
         }
         healthy = true
-        restartDelay = Self.firstRestartDelaySeconds
         if line.nothing == true || line.title == nil {
             pendingSeek = nil
             artworkCache = nil
@@ -286,7 +306,15 @@ final class MediaController: MediaControlling, @unchecked Sendable {
             answer(id: id, ok: false)
             return
         }
-        queue.asyncAfter(deadline: .now() + Self.answerTimeoutSeconds) { self.answer(id: id, ok: false) }
+        queue.asyncAfter(deadline: .now() + Self.answerTimeoutSeconds) { self.timedOut(id: id) }
+    }
+
+    /// No answer in time. The helper may still carry the command out, so it is not sent again from here: play or
+    /// pause sent twice would change nothing at all.
+    private func timedOut(id: Int) {
+        guard let entry = waiting.removeValue(forKey: id) else { return }
+        if case .done(let position?) = entry.succeeded, pendingSeek?.target == position { pendingSeek = nil }
+        finish(entry.completion, .unavailable("The player didn’t answer"))
     }
 
     private func answer(id: Int, ok: Bool) {
@@ -307,7 +335,8 @@ final class MediaController: MediaControlling, @unchecked Sendable {
         if LocalMediaRemote.send(command) { return finish(completion, .done(position: nil)) }
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                completion(SystemMediaKey.press(command) ? .done(position: nil) : .unavailable("Nothing is playing"))
+                if SystemMediaKey.press(command) { return completion(.done(position: nil)) }
+                completion(.unavailable(SystemMediaKey.canPost ? "Nothing is playing" : "Needs Accessibility"))
             }
         }
     }
