@@ -54,7 +54,8 @@ public struct BottomSwipe: Sendable {
     public var liftWindowMilliseconds = 40.0
     /// No new swipe this soon after one fired.
     public var cooldownMilliseconds = 300.0
-    public var keyQuietMilliseconds: Double
+    /// The quiet after typing, and the stricter one at the outermost strip (`GestureThresholds.keyQuiet(atX:)`).
+    public var thresholds: GestureThresholds
     public var maximumContactSize: Double
     public var surface: Surface
 
@@ -75,7 +76,7 @@ public struct BottomSwipe: Sendable {
     private var present: Set<Int> = []
 
     public init(thresholds: GestureThresholds = GestureThresholds(), surface: Surface = .macBookPro14) {
-        keyQuietMilliseconds = thresholds.keyQuietMilliseconds
+        self.thresholds = thresholds
         maximumContactSize = thresholds.maxContactSize
         self.surface = surface
     }
@@ -100,6 +101,7 @@ public struct BottomSwipe: Sendable {
                     frame.contacts.count > 1 ? .secondFinger
                     : frame.buttonDown ? .button
                     : sliding ? .slide
+                    : frame.keyPressed(since: current.down) ? .typing
                     : contact.size > maximumContactSize ? .palm
                     : contact.y > ceiling ? .wandered
                     : frame.time - current.down > maximumMilliseconds ? .slow
@@ -119,7 +121,7 @@ public struct BottomSwipe: Sendable {
         let rejection: SwipeRejection? =
             frame.buttonDown ? .button
             : sliding ? .slide
-            : frame.sinceKeyPress < keyQuietMilliseconds ? .typing
+            : frame.sinceKeyPress < thresholds.keyQuiet(atX: contact.x) ? .typing
             : contact.size > maximumContactSize ? .palm
             : frame.time - lastFired < cooldownMilliseconds ? .cooldown
             : nil

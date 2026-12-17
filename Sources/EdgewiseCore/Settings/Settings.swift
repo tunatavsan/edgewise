@@ -228,9 +228,11 @@ public struct Settings: Codable, Sendable, Equatable {
         return settings
     }
 
-    /// The settings to start with: the stored v2 settings, else Edgewise 1's carried over, else the defaults.
+    /// The settings to start with: the stored v2 settings, else Edgewise 1's carried over, else the defaults. A v2
+    /// blob that is present wins even when damaged: it decodes field by field (what is readable is kept, the rest is
+    /// default) and the old v1 blob is never mixed in, since it would silently undo everything changed since.
     public static func load(current: Data?, legacy: Data?) -> Settings {
-        if let current, let settings = try? JSONDecoder().decode(Settings.self, from: current) { return settings }
+        if let current { return decode(current) }
         if let legacy { return migrated(fromVersion1: legacy) }
         return Settings()
     }
@@ -286,6 +288,10 @@ extension GestureThresholds {
         case peekQuietMilliseconds, peekMaxSize, peekMaxDriftMillimetres
         case restingLeadMilliseconds, restingMoveMillimetres, palmGrowthSize, palmGrowthMilliseconds
         case palmElongation, palmActivationMillimetres
+        case maxSlope, slopeFloorMillimetres
+        case innerInsetMillimetres, innerActivationMillimetres, innerMaxSlope
+        case deepInsetMillimetres, deepActivationMillimetres, deepMaxSlope
+        case sidewaysEndMillimetres, sidewaysTravelShare, sidewaysHardMillimetres, sidewaysUndoMilliseconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -309,6 +315,18 @@ extension GestureThresholds {
         palmGrowthMilliseconds = c.number(.palmGrowthMilliseconds, palmGrowthMilliseconds, 0...1000)
         palmElongation = c.number(.palmElongation, palmElongation, 1.3...3)
         palmActivationMillimetres = c.number(.palmActivationMillimetres, palmActivationMillimetres, 2...20)
+        maxSlope = c.number(.maxSlope, maxSlope, 0.2...2)
+        slopeFloorMillimetres = c.number(.slopeFloorMillimetres, slopeFloorMillimetres, 0...3)
+        innerInsetMillimetres = c.number(.innerInsetMillimetres, innerInsetMillimetres, 1...10)
+        innerActivationMillimetres = c.number(.innerActivationMillimetres, innerActivationMillimetres, 1...8)
+        innerMaxSlope = c.number(.innerMaxSlope, innerMaxSlope, 0.1...1.5)
+        deepInsetMillimetres = c.number(.deepInsetMillimetres, deepInsetMillimetres, 5...30)
+        deepActivationMillimetres = c.number(.deepActivationMillimetres, deepActivationMillimetres, 1...12)
+        deepMaxSlope = c.number(.deepMaxSlope, deepMaxSlope, 0.05...1)
+        sidewaysEndMillimetres = c.number(.sidewaysEndMillimetres, sidewaysEndMillimetres, 2...30)
+        sidewaysTravelShare = c.number(.sidewaysTravelShare, sidewaysTravelShare, 0.1...2)
+        sidewaysHardMillimetres = c.number(.sidewaysHardMillimetres, sidewaysHardMillimetres, 5...60)
+        sidewaysUndoMilliseconds = c.number(.sidewaysUndoMilliseconds, sidewaysUndoMilliseconds, 0...2000)
     }
 }
 

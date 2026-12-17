@@ -12,13 +12,14 @@ struct PipelineEngine: Sendable {
     private var swipe: BottomSwipe
     private var verdicts: [GestureVerdict] = []
 
-    /// Contacts a scrub owns: the edge recognizer no longer sees them.
+    /// Contacts a scrub owns: the edge recognizer still sees them (as second fingers) but they are no edge candidates.
     private var scrubOwned: Set<Int> = []
-    /// Contacts that landed in a side band whose edge is off: the edge recognizer never sees them.
+    /// Contacts that landed in a side band whose edge is off: same, they are no candidates but still count.
     private var edgeIgnored: Set<Int> = []
-    /// Landings of touches the scrub took over, so the edge recognizer's "lifted" verdict for them is dropped.
-    private var scrubLandings: [(down: Double, x: Double)] = []
     private var previousIDs: Set<Int> = []
+    /// Contact ids the driver reported lifting; a flicker back to touching is not a new touch-down. Forgotten when the
+    /// id leaves the frames.
+    private var liftingSeen: Set<Int> = []
     private var firstCornerTap: (corner: Corner, lifted: Double)?
     private var lastTapActed = -Double.infinity
 
@@ -55,7 +56,7 @@ struct PipelineEngine: Sendable {
         swipe.reset()
         scrubOwned = []
         edgeIgnored = []
-        scrubLandings = []
+        liftingSeen = []
         previousIDs = []
         firstCornerTap = nil
         return events
@@ -81,25 +82,27 @@ struct PipelineEngine: Sendable {
         let present = Set(frame.contacts.map(\.id))
         scrubOwned.formIntersection(present)
         edgeIgnored.formIntersection(present)
-        // Lifting contacts never move a position or start anything: the trackers below see them as gone.
+        liftingSeen.formIntersection(present)
+        liftingSeen.formUnion(frame.contacts.filter(\.lifting).map(\.id))
+        // Lifting contacts never move a position or start anything: the trackers below see them as gone, and an id
+        // that was lifting stays gone until it leaves the frames.
         let live = Frame(
-            time: frame.time, contacts: frame.contacts.filter { !$0.lifting }, buttonDown: frame.buttonDown,
-            sinceKeyPress: frame.sinceKeyPress)
+            time: frame.time, contacts: frame.contacts.filter { !liftingSeen.contains($0.id) },
+            buttonDown: frame.buttonDown, sinceKeyPress: frame.sinceKeyPress)
 
-        // Edge slides. A side whose edge is off recognises nothing, and a contact a scrub owns is no edge touch.
+        // Edge slides. A side whose edge is off recognises nothing, and a contact a scrub owns is no edge touch; both
+        // stay in the frame, so they still count as a second finger for the other edge. While a scrub runs no slide
+        // starts.
         let thresholds = configuration.thresholds
-        for contact in frame.contacts where !previousIDs.contains(contact.id) {
+        for contact in frame.contacts where !previousIDs.contains(contact.id) && !liftingSeen.contains(contact.id) {
             if (contact.x < thresholds.band && !configuration.leftEdge)
                 || (contact.x > 1 - thresholds.band && !configuration.rightEdge)
             {
                 edgeIgnored.insert(contact.id)
             }
         }
-        let hidden = scrubOwned.union(edgeIgnored)
-        let edgeFrame = Frame(
-            time: frame.time, contacts: frame.contacts.filter { !hidden.contains($0.id) },
-            buttonDown: frame.buttonDown, sinceKeyPress: frame.sinceKeyPress)
-        events += edge.feed(edgeFrame).map(GestureEvent.edge)
+        events += edge.feed(frame, excluded: scrubOwned.union(edgeIgnored), suspended: scrub.beganID != nil)
+            .map(GestureEvent.edge)
         collectEdgeVerdicts()
         let sliding = edge.isActive
         let claim = edge.activeID
@@ -115,7 +118,6 @@ struct PipelineEngine: Sendable {
             verdicts += result.verdicts
             if let began = result.began {
                 scrubOwned.insert(began.id)
-                scrubLandings.append((began.down, began.x))
                 corner.disown(began.id, reason: "scrub")
             }
         }
@@ -141,7 +143,7 @@ struct PipelineEngine: Sendable {
                 var reason = outcome.reason
                 if reason == nil {
                     reason =
-                        outcome.sinceKey < thresholds.keyQuietMilliseconds ? "typing"
+                        outcome.sinceKey < thresholds.keyQuiet(atX: outcome.startX) ? "typing"
                         : outcome.time - lastTapActed < 300 ? "cooldown" : nil
                 }
                 if reason == nil {
@@ -159,7 +161,7 @@ struct PipelineEngine: Sendable {
             for outcome in corner.feed(live, sliding: sliding) {
                 let which: Corner = outcome.startX < 0.5 ? .topLeft : .topRight
                 var reason = outcome.reason
-                if reason == nil, outcome.sinceKey < thresholds.keyQuietMilliseconds { reason = "typing" }
+                if reason == nil, outcome.sinceKey < thresholds.keyQuiet(atX: outcome.startX) { reason = "typing" }
                 if reason == nil {
                     if let first = firstCornerTap, first.corner == which,
                         outcome.down - first.lifted <= configuration.corners.doubleTapMilliseconds
@@ -196,7 +198,6 @@ struct PipelineEngine: Sendable {
 
     private mutating func collectEdgeVerdicts() {
         for v in edge.drainVerdicts() {
-            if scrubLandings.contains(where: { $0.down == v.time && $0.x == v.startX }) { continue }
             var numbers: [String: Double] = [
                 "startX": v.startX, "startY": v.startY, "travelMillimetres": v.travelMillimetres,
                 "driftMillimetres": v.driftMillimetres, "maxSize": v.maxSize, "otherContacts": Double(v.otherContacts),

@@ -19,7 +19,7 @@ haptic and a small glass display above the Dock, and every gesture can be bound 
 | Bottom strip, left third | Tap | Skip back (10 s) |
 | Bottom strip, middle third | Tap | Play or pause |
 | Bottom strip, right third | Tap | Skip forward (10 s) |
-| Just above the strip | Flick sideways | Previous or next track |
+| Low on the pad (up to about 21.5 mm from the bottom edge, strip included) | Flick sideways | Previous or next track |
 | Top edge | Rest a finger for a moment, then slide sideways | App switcher (or tabs, or off) |
 | Top-left corner | Double tap | Mission Control |
 | Top-right corner | Double tap | Mute or unmute |
@@ -119,7 +119,7 @@ shares scale with the pad). They come from the author's recordings and are what 
 
 | Gesture | Rule | Default |
 |---|---|---|
-| Any | No gesture starts this soon after a key press | 800 ms (1250 ms in the outermost 1.5 % of the width, where typing palms land) |
+| Any | No gesture starts this soon after a key press; a key pressed while a touch is down turns that touch down (a scrub or slide that already runs carries on) | 800 ms (1250 ms for edge slides, taps, flicks and corner taps in the outermost 1.5 % of the width, where typing palms land) |
 | Any | Contact size above this is a palm or thumb | 1.2 (fingertips measure 0.3 to 0.95) |
 | Edge slide | Must start in the outer band of the width | 10 % (about 12.5 mm) |
 | Edge slide | Vertical travel that makes it a slide | 1.5 mm, within 600 ms of landing |
@@ -131,7 +131,7 @@ shares scale with the pad). They come from the author's recordings and are what 
 | Bottom tap | Shortest and stillest touch that counts | at most 250 ms and 2 mm of movement, one finger, no physical click |
 | Bottom tap | Zones | thirds of the width; the middle one is adjustable (20 to 60 %) |
 | Bottom tap | Second tap after one that acted | ignored for 300 ms |
-| Bottom flick | Starts below | 28 % of the height (about 21.5 mm) |
+| Bottom flick | Starts below, strip included (a tap moves at most 2 mm, a flick at least 4.5 mm, so movement tells them apart) | 28 % of the height (about 21.5 mm) |
 | Bottom flick | Sideways travel | 9 to 40 mm (5 mm if done within 150 ms at 90 mm/s or more) |
 | Bottom flick | Straightness | vertical movement at most 0.4 of the sideways travel and 8 mm |
 | Bottom flick | Still moving when it lifts, which tells it from a pointer move that slows onto a target | 35 mm/s or more over the last 40 ms |
@@ -141,6 +141,7 @@ shares scale with the pad). They come from the author's recordings and are what 
 | Top edge | Slide that begins it | 3 mm sideways, vertical at most 0.6 of it; an armed finger that has not begun after 800 ms was only resting |
 | Top edge | One step (one app or one tab) | 12 mm of sideways travel |
 | Top edge | Dropping this far below where it landed calls it off | 12 mm |
+| Top edge | A second finger stops the scrub (and an edge slide stops a scrub from starting, and the other way round): any other contact in the top half, or one in the lower half that moves; a thumb resting there does not | 3 mm of movement |
 | Corner | Square zone | 14 mm; tap shaped like a bottom tap |
 | Corner | Second tap within | 350 ms of the first one lifting |
 
