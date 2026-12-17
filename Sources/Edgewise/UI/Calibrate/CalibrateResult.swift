@@ -34,6 +34,17 @@ struct CalibrateResult: View {
                     .frame(maxWidth: 500)
                     .fixedSize(horizontal: false, vertical: true)
                 }
+                if !result.everydayUseMeasured {
+                    // Without the pointer and typing steps nothing says what a wider zone would fire by mistake.
+                    Label(
+                        "Everyday use was not measured, so no zone was made wider. Run the steps for the pointer and typing to let the suggestion widen one.",
+                        systemImage: "info.circle"
+                    )
+                    .font(Theme.Typeface.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 500, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 scoreTable
                 if !result.changes.isEmpty { changeTable }
             }

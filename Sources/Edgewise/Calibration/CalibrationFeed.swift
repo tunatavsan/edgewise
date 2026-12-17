@@ -68,6 +68,8 @@ import Synchronization
             if case .analysing = state.calibration { continue }
             break
         }
+        // The recording is written on a queue of its own: leaving before it lands would lose it.
+        controller.waitForSaves(seconds: 10)
         print("Fed \(feeder.fed.load(ordering: .relaxed)) of \(frames.count) frames")
         let total = lastAttempts.values.reduce(0, +)
         let perStep = lastAttempts.sorted { $0.key < $1.key }.map { "\($0.value)" }.joined(separator: " ")
@@ -109,6 +111,7 @@ import Synchronization
                 line += "\n  \(row.title): \(counts)"
             }
             for change in result.changes { line += "\n  \(change.name): \(change.before) → \(change.after)" }
+            if !result.everydayUseMeasured { line += "\n  everyday use was not measured: nothing was widened" }
             return line
         case .failed(let message):
             return "failed: \(message)"

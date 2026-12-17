@@ -39,6 +39,8 @@ final class CalibrationController: CalibrationRunning, @unchecked Sendable {
     }
 
     private let shared = Mutex(Shared())
+    /// Recordings being written; `waitForSaves` is for a tool that exits right after the result.
+    private let saves = DispatchGroup()
     private let haptics: HapticOutput
     private let stage: Stage
     private let clockQueue = DispatchQueue(label: "edgewise.calibration.clock", qos: .userInitiated)
@@ -74,6 +76,11 @@ final class CalibrationController: CalibrationRunning, @unchecked Sendable {
     // MARK: CalibrationRunning
 
     var isRunning: Bool { shared.withLock { $0.running } }
+
+    /// Blocks until the recordings being written are on disk, or `seconds` pass.
+    func waitForSaves(seconds: Double) {
+        _ = saves.wait(timeout: .now() + seconds)
+    }
 
     func feed(_ frame: Frame) {
         advance(with: frame)
@@ -142,9 +149,9 @@ final class CalibrationController: CalibrationRunning, @unchecked Sendable {
         guard case .result(let result) = stage.state.calibration else { return }
         // A proposal that does not improve on the current settings is never applied.
         if result.improves {
-            var settings = result.proposed
-            settings.calibratedAt = Date()
-            stage.state.settings = settings
+            // Onto the settings as they are now: the result may have sat on screen while the top mode or the power
+            // switch changed, and only the values calibration measured are its to set.
+            stage.state.settings = result.applying(to: stage.state.settings, at: Date())
         }
         stage.publish(.idle)
     }
@@ -299,7 +306,12 @@ final class CalibrationController: CalibrationRunning, @unchecked Sendable {
         let settings = stage.startSettings ?? stage.state.settings
         let folder = stage.recordingsFolder
         if !recording.frames.isEmpty {
-            DispatchQueue.global(qos: .utility).async { Self.save(recording, in: folder) }
+            let saves = saves
+            saves.enter()
+            DispatchQueue.global(qos: .utility).async { @Sendable in
+                Self.save(recording, in: folder)
+                saves.leave()
+            }
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = CalibrationAnalysis.analyze(recording, current: settings)

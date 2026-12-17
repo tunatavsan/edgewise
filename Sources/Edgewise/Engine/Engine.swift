@@ -516,7 +516,8 @@ import os
     }
 
     private func scrubCommitted(_ commit: ScrubCommit) {
-        guard !stopping else { return }
+        // A commit that lands after calibration started (the finger lifted just before) must not act.
+        guard !stopping, !calibrator.isRunning else { return }
         if commit.mode == .windowPlacement {
             placementCommitted(commit)
             return

@@ -302,8 +302,9 @@ private struct AttemptStrip: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Space.two) {
             HStack(spacing: 6) {
-                ForEach(Array(progress.attempts.enumerated()), id: \.element.time) { index, attempt in
-                    chip(attempt)
+                ForEach(Self.identified(progress.attempts)) { entry in
+                    let index = entry.index
+                    chip(entry.attempt)
                         .modifier(PopEffect(landed: landed(index), moves: !reduceMotion))
                         .transition(.pop(reduceMotion: reduceMotion))
                 }
@@ -344,6 +345,26 @@ private struct AttemptStrip: View {
     }
 
     /// How far a chip has landed: 1, but in a filmstrip frame for the chip that just arrived.
+    /// An attempt with an identity of its own: two attempts can share a frame's time (a hit and a stray fire).
+    struct Entry: Identifiable {
+        struct ID: Hashable {
+            var time: Double
+            var nth: Int
+        }
+        var index: Int
+        var attempt: CalibrationAttempt
+        var id: ID
+    }
+
+    static func identified(_ attempts: [CalibrationAttempt]) -> [Entry] {
+        var seen: [Double: Int] = [:]
+        return attempts.enumerated().map { index, attempt in
+            let nth = seen[attempt.time, default: 0]
+            seen[attempt.time] = nth + 1
+            return Entry(index: index, attempt: attempt, id: .init(time: attempt.time, nth: nth))
+        }
+    }
+
     private func landed(_ index: Int) -> Double {
         guard let previous, index >= previous.progress.attempts.count else { return 1 }
         return previous.time.progress(Motion.pop)
