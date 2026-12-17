@@ -70,9 +70,11 @@ enum Motion {
     static let islandIn = Curve(response: 0.58, damping: 0.88)
     /// The island's glass fading in or out (about 450 ms).
     static let islandFade = Curve(response: 0.42, damping: 1)
-    /// The island changing from one content to another: its width, height and corners, with 0.6 % overshoot (about
-    /// 380 ms); the old content blurs and fades as the new one comes into focus on the same curve.
-    static let islandMorph = Curve(response: 0.36, damping: 0.86)
+    /// The island changing from one content to another: its width, height and corners, with 0.8 % overshoot (about
+    /// 320 ms); the old content blurs and fades as the new one comes into focus on the same curve. Slower than it was
+    /// (0.36 s) so a change of content reads as one thing becoming another: the owner asked for a transition between
+    /// them.
+    static let islandMorph = Curve(response: 0.46, damping: 0.84)
     /// The island going: it fades and shrinks to 97.5 % as the content blurs away (about 380 ms).
     static let islandOut = Curve(response: 0.36, damping: 1)
     /// A level's bar and number following the finger: each new level glides there instead of jumping a step (about
@@ -81,8 +83,10 @@ enum Motion {
     /// A value gliding where it goes: the progress line after a skip, the strip's highlight, the boost re-scaling the
     /// bar, a pull let go, a label or play state replaced in place (about 260 ms).
     static let glide = Curve(response: 0.28, damping: 0.95)
-    /// The window placement outline moving between targets on the screen; the one thing allowed to travel far.
-    static let outline = Curve(response: 0.34, damping: 1)
+    /// The window placement outline moving between targets on the screen, and the lit window in the little screen;
+    /// the one thing allowed to travel far. A spring with 1.5 % overshoot (about 450 ms), like the window's own glide:
+    /// the owner wanted it longer and springy, "not pat pat, but don't overdo it".
+    static let outline = Curve(response: 0.45, damping: 0.8)
     /// A count's pulse: kicked by `bumpKick` and critically damped, so it grows to 6 % and settles back without
     /// going under.
     static let bump = Curve(response: 0.34, damping: 1)

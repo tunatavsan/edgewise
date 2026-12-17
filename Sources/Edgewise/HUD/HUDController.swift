@@ -27,6 +27,8 @@ import SwiftUI
     private var link: CADisplayLink?
     private var linkScreen: NSScreen?
     private var wake: Timer?
+    /// While the island stands: looks again for a bar along the bottom, which shows and hides with the pointer.
+    private var barWatch: Timer?
     private var screen: NSScreen?
     /// A card update waiting for its cover, and which one it is.
     private var waiting: (hud: MediaHUD, serial: Int)?
@@ -169,10 +171,16 @@ import SwiftUI
     private func show(_ update: HUDUpdate, cover: HUDPicture?) {
         let now = CACurrentMediaTime()
         timeline.advance(to: now)
-        if !timeline.isUp { screen = screenFor(update) }
-        // The island stands above the Dock, and above a bar of another app there.
-        layOut(lookingForBar: true)
+        let comingUp = !timeline.isUp
+        if comingUp { screen = screenFor(update) }
+        // The island stands above the Dock, and above a bar of another app there: where it was last seen, then read
+        // again at once; the answer comes within a frame or two, before the island has faded in.
+        layOut()
         timeline.apply(update, at: now, date: Date(), cover: cover)
+        if comingUp {
+            upAt = now
+            lookForBar()
+        }
         refresh()
     }
 
@@ -183,6 +191,7 @@ import SwiftUI
         timeline.advance(to: now)
         guard timeline.isUp else { return rest() }
         bringUp()
+        watchBar()
         stage.show(timeline.frame(at: now))
         if timeline.moving(at: now).isEmpty {
             link?.isPaused = true
@@ -220,14 +229,23 @@ import SwiftUI
         return NSScreen.main ?? NSScreen.screens.first
     }
 
-    private func layOut(lookingForBar: Bool = false) {
+    private func layOut() {
         guard let screen else { return }
-        let bar =
-            lookingForBar
-            ? BottomBar.height(on: screen, now: CACurrentMediaTime()) { [weak self] in self?.barChanged() }
-            : BottomBar.known(on: screen)
-        let layout = HUDScreen.of(screen, bottomBar: bar)
-        if stage.screen != layout { stage.screen = layout }
+        let now = CACurrentMediaTime()
+        let layout = HUDScreen.of(screen, bottomBar: BottomBar.known(on: screen))
+        if stage.screen != layout {
+            // An island already standing glides to its new line instead of jumping there; one that has only just come
+            // up (still mostly see-through) is simply put there.
+            if timeline.isUp, now - upAt > Self.settleTime, stage.screen.frame == layout.frame,
+                layout.islandBottom != stage.screen.islandBottom
+            {
+                timeline.advance(to: now)
+                timeline.shiftIsland(by: Double(stage.screen.islandBottom - layout.islandBottom), at: now)
+                let before = Int(stage.screen.dock), after = Int(layout.dock)
+                logger.info("bar \(before) → \(after) pt: the island moves")
+            }
+            stage.screen = layout
+        }
         panel?.setFrame(screen.frame, display: false)
         if linkScreen != screen {
             link?.invalidate()
@@ -235,12 +253,35 @@ import SwiftUI
         }
     }
 
-    /// A bar of another app came, went or changed height while the island stands above it.
-    private func barChanged() {
-        guard timeline.isUp else { return }
-        layOut()
-        refresh()
+    /// Reads the bar along the bottom off the main thread; when it came, went or changed height, the island moves.
+    private func lookForBar() {
+        guard let screen else { return }
+        BottomBar.read(screen) { [weak self] _ in
+            guard let self, self.timeline.isUp, self.screen == screen else { return }
+            let before = self.stage.screen
+            self.layOut()
+            if self.stage.screen != before { self.refresh() }
+        }
     }
+
+    /// Keeps looking for the bar while the island stands.
+    private func watchBar() {
+        guard barWatch == nil else { return }
+        let timer = Timer(timeInterval: Self.barInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lookForBar() }
+        }
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        barWatch = timer
+    }
+
+    /// How often the bar is looked for while the island stands: a replacement dock slides in over about a quarter of a
+    /// second.
+    private static let barInterval = 0.2
+    /// An island this new is put on its line rather than gliding there.
+    private static let settleTime = 0.08
+    /// When the island last came up.
+    private var upAt = 0.0
 
     private func screensChanged() {
         guard timeline.isUp else { return }
@@ -280,6 +321,8 @@ import SwiftUI
         linkScreen = nil
         wake?.invalidate()
         wake = nil
+        barWatch?.invalidate()
+        barWatch = nil
         flushTimings()
         stage.show(HUDFrame(calm: timeline.calm))
         panel?.orderOut(nil)

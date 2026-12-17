@@ -28,27 +28,21 @@ enum HUDMetrics {
     // MARK: Level (volume, brightness)
 
     static let level = CGSize(width: 360, height: 60)
-    /// How far below the pill's middle the row (glyph, bar, value) sits.
-    static let levelRowDrop: CGFloat = 5
-    static let levelInset: CGFloat = 14
-    static let levelTrailing: CGFloat = 18
-    /// The glyph's box on the left, centred on the island's height.
-    static let glyph: CGFloat = 28
-    static let glyphGap: CGFloat = 12
-    /// The value's column on the right, the caption's line over the bar, and the gap between them.
-    static let valueWidth: CGFloat = 46
+    /// The glyph's and the value's square boxes, each centred on one of the capsule's round ends; wide enough for
+    /// "1600".
+    static let levelSlot: CGFloat = 44
+    /// Between each box and the caption and bar in the middle.
+    static let levelGap: CGFloat = 10
+    /// The caption's line over the bar, and the gap between them.
     static let captionHeight: CGFloat = 16
     static let captionGap: CGFloat = 6
-    /// The caption and value row, and the bar under it: their centres from the island's top.
-    static let rowCentre: CGFloat = 21
-    static let barCentre: CGFloat = 40
     static let barHeight: CGFloat = 7
-    /// The light around the fill's tip, the bloom under the fill (a blur radius), the hot spot at the tip, and the
-    /// length of the fill's white-hot end.
-    static let tipGlow = CGSize(width: 170, height: 66)
-    static let bloom: CGFloat = 6
-    static let hotSpot: CGFloat = 22
-    static let tipLength: CGFloat = 22
+    /// The light around the fill's end, the haze under the fill (a blur radius, and how strongly it shows), and the
+    /// length of the fill's pale end.
+    static let tipGlow = CGSize(width: 170, height: 60)
+    static let bloom: CGFloat = 9
+    static let bloomStrength = 0.38
+    static let tipLength: CGFloat = 34
     /// A thin mark across the bar: a headphone limit.
     static let tick = CGSize(width: 2, height: 12)
     /// A full pull past a wall widens the island this much to the right; subtle on purpose.
@@ -181,59 +175,43 @@ struct HUDScreen: Equatable {
 
 /// The Dock counts in `visibleFrame`; an app that replaces it (a window of another app above the normal level, along
 /// the bottom edge or floating just above it, at least a third of the screen wide and under 40 % of its height) does
-/// not. The island must still stand above it, so the HUD looks for one when it comes up. Window bounds need no
-/// permission.
+/// not. The island must still stand above it while it shows, and sit low while it is hidden, so the HUD reads it when
+/// the island comes up and keeps reading it while the island stands. Window bounds need no permission.
 @MainActor enum BottomBar {
-    private static var seen: [CGDirectDisplayID: (height: CGFloat, at: Double)] = [:]
+    private static var seen: [CGDirectDisplayID: CGFloat] = [:]
+    /// Screens with a read under way, so reads never pile up.
+    private static var reading: Set<CGDirectDisplayID> = []
 
-    /// How far a bar of another app reaches up from `screen`'s bottom edge; 0 when there is none.
-    ///
-    /// Reading the window list takes several milliseconds, more than a 120 Hz frame, so it is read on the main thread
-    /// only the first time for a screen. After that the last height answers at once and, when it is over two seconds
-    /// old, a fresh one is read off the main thread; `changed` runs if it differs. `prime()` reads every screen at
-    /// launch, so even the first island does not wait.
-    static func height(on screen: NSScreen, now: Double, changed: @escaping @MainActor () -> Void) -> CGFloat {
+    /// The last height seen on `screen`: how far a bar of another app reaches up from its bottom edge; 0 when there
+    /// is none.
+    static func known(on screen: NSScreen) -> CGFloat { seen[number(of: screen)] ?? 0 }
+
+    /// Reads `screen`'s bar off the main thread and hands the height to `done` on it. A replacement dock shows and
+    /// hides with the pointer, so the HUD reads it as the island comes up and again while it stands. Reading the window
+    /// list is a round trip to the window server: well under a millisecond on a quiet machine, but tens of
+    /// milliseconds while it composites (measured in the HUD's preview), so never on the main thread.
+    static func read(_ screen: NSScreen, done: @escaping @MainActor (CGFloat) -> Void) {
         let display = number(of: screen)
-        guard let kept = seen[display] else {
-            let height = place(of: screen).map { measure(frame: $0.frame, primaryTop: $0.primaryTop) } ?? 0
-            seen[display] = (height, now)
-            return height
+        guard !reading.contains(display), let place = place(of: screen) else { return }
+        reading.insert(display)
+        Task.detached(priority: .userInitiated) {
+            let height = measure(frame: place.frame, primaryTop: place.primaryTop)
+            await MainActor.run {
+                reading.remove(display)
+                seen[display] = height
+                done(height)
+            }
         }
-        if now - kept.at >= 2, let place = place(of: screen) {
-            seen[display] = (kept.height, now)
-            refresh(display, place, changed: changed)
-        }
-        return kept.height
     }
 
-    /// Reads every screen's bar off the main thread.
+    /// Reads every screen's bar at launch, so the first island already knows.
     static func prime() {
-        for screen in NSScreen.screens {
-            guard let place = place(of: screen) else { continue }
-            refresh(number(of: screen), place, changed: {})
-        }
+        for screen in NSScreen.screens { read(screen) { _ in } }
     }
 
     private static func place(of screen: NSScreen) -> (frame: CGRect, primaryTop: CGFloat)? {
         NSScreen.screens.first.map { (screen.frame, $0.frame.maxY) }
     }
-
-    private static func refresh(
-        _ display: CGDirectDisplayID, _ place: (frame: CGRect, primaryTop: CGFloat),
-        changed: @escaping @MainActor () -> Void
-    ) {
-        Task.detached(priority: .userInitiated) {
-            let height = measure(frame: place.frame, primaryTop: place.primaryTop)
-            await MainActor.run {
-                let before = seen[display]?.height
-                seen[display] = (height, CACurrentMediaTime())
-                if before != height { changed() }
-            }
-        }
-    }
-
-    /// The last height seen on `screen`, without looking again.
-    static func known(on screen: NSScreen) -> CGFloat { seen[number(of: screen)]?.height ?? 0 }
 
     private static func number(of screen: NSScreen) -> CGDirectDisplayID {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0

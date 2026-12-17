@@ -111,6 +111,15 @@ struct HUDTimeline {
 
     // MARK: The island
 
+    /// The island's line moved down by `distance` points (a bar along the bottom came or went, so negative is up): it is
+    /// drawn where it was and springs to the new line.
+    mutating func shiftIsland(by distance: Double, at time: Double) {
+        guard var island, abs(distance) > 0.5 else { return }
+        island.lift.set(island.lift.value(at: time) + distance, at: time)
+        island.lift.aim(0, Motion.islandMorph, at: time, calm: calm, label: "island shift")
+        self.island = island
+    }
+
     /// Puts `content` on the island: up from nothing, back while it leaves, or in place of what it shows. The content's
     /// element must be stored first; its size gives the island's.
     private mutating func present(_ content: IslandContent) {

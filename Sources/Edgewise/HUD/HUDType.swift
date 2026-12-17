@@ -24,7 +24,7 @@ enum HUDType {
 
     private var spec: (size: CGFloat, weight: NSFont.Weight, tabular: Bool, tracking: CGFloat) {
         switch self {
-        case .number: (17, .semibold, true, -0.2)
+        case .number: (18, .semibold, true, -0.2)
         case .unit: (12, .medium, false, 0)
         case .title: (15, .semibold, false, -0.15)
         case .artist: (13, .medium, false, 0)

@@ -1,13 +1,15 @@
 import EdgewiseCore
 import SwiftUI
 
-/// A level on the island, everything on one centre line: the glyph on the left, the value on the right, and between
-/// them the bar following the finger under a small centred caption (where the sound goes, or what the brightness is
-/// doing). Pulled past a wall, the pill widens a few points to the right.
+/// A level on the island, laid out on the capsule's own geometry: the glyph and the value each sit at the centre of
+/// one of the capsule's round ends (half its height in from the edge), so they mirror each other; between them, exactly
+/// in the middle, a small caption (where the sound goes, or what the brightness is doing) over the bar that follows
+/// the finger. All three are centred on the capsule's middle line. The value is set half again as large as the
+/// caption. Pulled past a wall, the pill widens a few points to the right and the value goes with its end.
 ///
-/// The bar is lit: its fill runs through the level's colours (sky blue for sound, amber for brightness) to a white-hot
-/// tip, a bloom glows under it, and the tip throws a soft light into the glass around it that grows with the level.
-/// With the XDR boost on, the full bar is filled a second time in flame. Muted or unavailable, the light goes out.
+/// The bar is lit, softly: its fill runs through the level's colours (soft blue for sound, amber for brightness) to a
+/// paler end, with a faint haze of the same colours under it. With the XDR boost on, the full bar is filled a second
+/// time in flame. Muted or unavailable, the light goes out.
 struct LevelView: View {
     let frame: LevelFrame
     let calm: Bool
@@ -17,27 +19,30 @@ struct LevelView: View {
 
     var body: some View {
         let width = HUDMetrics.level.width + HUDMetrics.stretchReach * CGFloat(frame.stretch)
-        let barWidth =
-            width - HUDMetrics.levelInset - HUDMetrics.glyph - 2 * HUDMetrics.glyphGap - HUDMetrics.valueWidth
-            - HUDMetrics.levelTrailing
+        let height = HUDMetrics.level.height
+        let slot = HUDMetrics.levelSlot
+        // The round ends' centres, half the height in from each edge.
+        let end = height / 2
+        let barWidth = width - 2 * (end + slot / 2 + HUDMetrics.levelGap)
         let palette = LevelPalette(frame)
-        HStack(spacing: HUDMetrics.glyphGap) {
-            glyph(palette).frame(width: HUDMetrics.glyph, height: HUDMetrics.glyph)
+        ZStack {
+            glyph(palette)
+                .frame(width: slot, height: slot)
+                .position(x: end, y: height / 2)
             VStack(spacing: HUDMetrics.captionGap) {
                 caption
                     .frame(width: barWidth, height: HUDMetrics.captionHeight)
                 LevelBar(frame: frame, width: barWidth, palette: palette)
             }
-            // The caption sits above the centre line, so the block moves up by half of it to keep the bar on it.
-            .offset(y: -(HUDMetrics.captionHeight + HUDMetrics.captionGap) / 2 + 1)
-            .frame(width: barWidth, height: HUDMetrics.level.height)
+            .position(x: width / 2, y: height / 2)
             value
-                .frame(width: HUDMetrics.valueWidth, alignment: .trailing)
+                .lineLimit(1)
+                // "1 200" is wider than "62": a long number shrinks a little to stay inside its end.
+                .minimumScaleFactor(0.78)
+                .frame(width: slot, height: slot)
+                .position(x: width - end, y: height / 2)
         }
-        // The row sits a little below the middle so the caption above it has room and the whole reads centred.
-        .offset(y: HUDMetrics.levelRowDrop)
-        .padding(.leading, HUDMetrics.levelInset)
-        .frame(width: width, height: HUDMetrics.level.height, alignment: .leading)
+        .frame(width: width, height: height)
         .foregroundStyle(.white)
         .background { LevelWash(palette: palette) }
     }
@@ -58,11 +63,10 @@ struct LevelView: View {
                 Image(systemName: "sun.max.fill")
             }
         }
-        .font(.system(size: 17, weight: .semibold))
+        .font(.system(size: HUDType.number.size, weight: .semibold))
         .foregroundStyle(
             LinearGradient(colors: [.white, palette.tip], startPoint: .top, endPoint: .bottom)
         )
-        .shadow(color: palette.glow.opacity(0.7 * palette.light), radius: 6)
         .opacity(hud.available ? 1 : 0.45)
     }
 
@@ -83,14 +87,13 @@ struct LevelView: View {
                     .animation(Motion.level.animation(reduceMotion: still), value: level)
             }
         } else if let nits = hud.nits {
-            VStack(alignment: .trailing, spacing: -2) {
+            VStack(spacing: -2) {
                 Text(HUDFormat.nits(nits))
                     .hud(.number)
                     .contentTransition(.digits(nits, reduceMotion: still))
                     .animation(Motion.level.animation(reduceMotion: still), value: nits)
                 Text("nits").hud(.mark).opacity(0.55)
             }
-            .fixedSize()
         } else {
             let percent = (Ramp.unit(frame.level) * 100).rounded()
             Text("\(Int(percent))%")
@@ -230,8 +233,9 @@ private struct LevelWash: View {
     }
 }
 
-/// The bar: a faint track; the fill through the level's colours to a white-hot tip, with a bloom under it and a soft
-/// light around the tip; a thin mark at a headphone limit. With the XDR boost on, the bar stays full and the boost
+/// The bar: a faint track; the fill through the level's colours to a paler end, a faint haze of them under it and a
+/// little light in the glass around the end (no spot or disc: a hard round light read as cheap); a thin mark at a
+/// headphone limit. With the XDR boost on, the bar stays full and the boost
 /// fills it a second time from the left, in flame, carrying the tip's light with it.
 private struct LevelBar: View {
     let frame: LevelFrame
@@ -247,31 +251,28 @@ private struct LevelBar: View {
         let lit = palette.light
         ZStack(alignment: .leading) {
             TipGlow(colour: palette.glow, at: normal.shown, height: height)
-                .opacity(lit * normal.presence * (0.45 + 0.55 * frame.fill) * (1 - boost))
+                .opacity(lit * normal.presence * (0.4 + 0.6 * frame.fill) * (1 - boost))
             TipGlow(colour: LevelPalette.flame.glow, at: flame.shown, height: height)
-                .opacity(lit * flame.presence * boost * 1.15)
+                .opacity(lit * flame.presence * boost)
             Capsule()
                 .fill(.white.opacity(0.13))
                 .frame(width: width, height: height)
             if hud.available {
-                let colours = (palette.deep, palette.mid, palette.tip)
+                // Under the boost's flame the normal fill stays as a dim amber track, its pale end gone.
+                let colours = (palette.deep, palette.mid, palette.tip.mix(with: palette.mid, by: boost))
                 if lit > 0 {
-                    Bloom(colours: colours, run: normal).opacity(0.9 * normal.presence * (1 - 0.5 * boost))
+                    Bloom(colours: colours, run: normal).opacity(HUDMetrics.bloomStrength * normal.presence * (1 - 0.5 * boost))
                 }
                 Capsule()
                     .fill(lit > 0 ? AnyShapeStyle(normal.gradient(colours)) : AnyShapeStyle(.white.opacity(0.32)))
                     .frame(width: normal.shown, height: height)
-                    .opacity(normal.presence * (1 - 0.4 * boost))
-                HotSpot(colour: palette.tip, at: normal.shown, height: height)
-                    .opacity(lit * normal.presence * (1 - boost))
+                    .opacity(normal.presence * (1 - 0.55 * boost))
                 if boost > 0.001, lit > 0 {
                     let fire = (LevelPalette.flame.deep, LevelPalette.flame.mid, LevelPalette.flame.tip)
-                    Bloom(colours: fire, run: flame).opacity(boost * flame.presence)
+                    Bloom(colours: fire, run: flame).opacity(HUDMetrics.bloomStrength * boost * flame.presence)
                     Capsule()
                         .fill(flame.gradient(fire))
                         .frame(width: flame.shown, height: height)
-                        .opacity(boost * flame.presence)
-                    HotSpot(colour: LevelPalette.flame.tip, at: flame.shown, height: height)
                         .opacity(boost * flame.presence)
                 }
             }
@@ -298,8 +299,8 @@ private struct LevelBar: View {
             presence = Double(min(max(width, 0) / height, 1))
         }
 
-        /// Its colours along its own length: deep at the start, the middle colour most of the way, white-hot over
-        /// the last few points.
+        /// Its colours along its own length: deep at the start, the middle colour most of the way, paler over the
+        /// last few points.
         func gradient(_ colours: (Color, Color, Color)) -> LinearGradient {
             let tipStart = Double(max(0, 1 - HUDMetrics.tipLength / max(shown, 1)))
             return LinearGradient(
@@ -333,29 +334,11 @@ private struct LevelBar: View {
             Ellipse()
                 .fill(
                     EllipticalGradient(
-                        colors: [colour.opacity(0.46), colour.opacity(0.14), colour.opacity(0)], center: .center,
+                        colors: [colour.opacity(0.22), colour.opacity(0.07), colour.opacity(0)], center: .center,
                         startRadiusFraction: 0, endRadiusFraction: 0.5)
                 )
                 .frame(width: HUDMetrics.tipGlow.width, height: HUDMetrics.tipGlow.height)
                 .offset(x: at - HUDMetrics.tipGlow.width / 2 - height / 2)
-        }
-    }
-
-    /// The white-hot spot at a tip.
-    private struct HotSpot: View {
-        let colour: Color
-        let at: CGFloat
-        let height: CGFloat
-
-        var body: some View {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [.white.opacity(0.9), colour.opacity(0.4), colour.opacity(0)], center: .center, startRadius: 0,
-                        endRadius: HUDMetrics.hotSpot / 2)
-                )
-                .frame(width: HUDMetrics.hotSpot, height: HUDMetrics.hotSpot)
-                .offset(x: at - height / 2 - HUDMetrics.hotSpot / 2)
         }
     }
 }
