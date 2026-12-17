@@ -171,7 +171,7 @@ let v1Steps: [String: CalibrationStep] = [
     "left": .leftEdge, "left-strokes": .leftEdge,
     "right-fast": .rightEdge, "right-slow": .rightEdge, "right-strokes": .rightEdge, "fine": .rightEdge,
     "typing": .typing,
-    "click": .pointer, "drag": .pointer, "tap": .pointer, "thumb": .pointer, "two-finger": .pointer, "hold": .pointer,
+    "click": .pointer, "drag": .pointer, "tap": .pointer, "thumb": .pointer, "two-finger": .pointer,
     "hold-left": .pointer, "hold-right": .pointer, "pointer-edge": .pointer,
 ]
 
