@@ -10,7 +10,9 @@ import SwiftUI
         case .none: .none
         case .muteToggle: .sound
         case .playPause, .nextTrack, .previousTrack, .skipForward, .skipBackward: .media
-        case .missionControl, .appExpose, .showDesktop, .launchpad: .switching
+        case .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace, .fillOrCenterWindow,
+            .minimizeWindow, .toggleFullScreen, .hideApp, .closeWindow, .moveToNextDisplay:
+            .switching
         default: .system
         }
     }
@@ -38,6 +40,14 @@ import SwiftUI
         case .muteToggle: return "Mute"
         case .appExpose: return "App windows"
         case .launchpad: return "Apps"
+        case .fillOrCenterWindow: return "Fill or center"
+        case .minimizeWindow: return "Minimize"
+        case .toggleFullScreen: return "Full screen"
+        case .moveToNextDisplay: return "Next display"
+        case .notificationCenter: return "Notifications"
+        case .screenshot: return "Screenshot tools"
+        case .screenshotArea: return "Area to file"
+        case .screenshotAreaToClipboard: return "Area to clipboard"
         case .openApp(let bundleID): return AppLookup.name(for: bundleID) ?? "Open app"
         case .runShortcut(let name): return name
         case .keyboardShortcut(let combo): return combo.display
@@ -64,19 +74,19 @@ import SwiftUI
 }
 
 /// The action grid's groups, in order. Actions that need a value (an app, a shortcut, keys) are chosen with a
-/// sheet of their own and stand for their whole kind in the grid.
+/// sheet of their own and stand for their whole kind in the grid; they make up Custom.
 enum ActionGroup: CaseIterable, Identifiable {
-    case media, soundAndLight, windowsAndSpaces, appsAndShortcuts, keys
+    case media, windows, system, screenshots, custom
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .media: "Media"
-        case .soundAndLight: "Sound & light"
-        case .windowsAndSpaces: "Windows & spaces"
-        case .appsAndShortcuts: "Apps & shortcuts"
-        case .keys: "Keys"
+        case .windows: "Windows"
+        case .system: "System"
+        case .screenshots: "Screenshots"
+        case .custom: "Custom"
         }
     }
 
@@ -88,11 +98,18 @@ enum ActionGroup: CaseIterable, Identifiable {
 
     var entries: [Entry] {
         switch self {
-        case .media: [.action(.playPause), .action(.previousTrack), .action(.nextTrack), .action(.skipBackward), .action(.skipForward)]
-        case .soundAndLight: [.action(.muteToggle)]
-        case .windowsAndSpaces: [.action(.missionControl), .action(.appExpose), .action(.showDesktop), .action(.launchpad)]
-        case .appsAndShortcuts: [.chooseApp, .chooseShortcut, .action(.screenshot), .action(.lockScreen)]
-        case .keys: [.recordKeys]
+        case .media:
+            [.playPause, .previousTrack, .nextTrack, .skipBackward, .skipForward, .muteToggle].map(Entry.action)
+        case .windows:
+            // The window in front, then the Dock's overviews, then the Spaces: four rows of three in the grid.
+            [
+                .fillOrCenterWindow, .minimizeWindow, .toggleFullScreen, .closeWindow, .hideApp, .moveToNextDisplay,
+                .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace,
+            ].map(Entry.action)
+        case .system:
+            [.spotlight, .notificationCenter, .emojiAndSymbols, .lockScreen, .sleepDisplay].map(Entry.action)
+        case .screenshots: [.screenshotArea, .screenshotAreaToClipboard, .screenshot].map(Entry.action)
+        case .custom: [.chooseApp, .chooseShortcut, .recordKeys]
         }
     }
 }

@@ -24,6 +24,15 @@ enum SystemActionRoute: Equatable, Sendable {
     case shortcutsURL(name: String)
     /// A posted keyboard shortcut: needs Accessibility, which is present.
     case keys(display: String)
+    /// A system shortcut as set in Keyboard Shortcuts, posted so the system does the rest (a screenshot of an area,
+    /// Spotlight, a Space): needs Accessibility, which is present.
+    case systemKeys(SystemHotKey)
+    /// The window in front, through the Accessibility API, by `WindowPlacer`.
+    case window(WindowCommand)
+    /// `NSRunningApplication.hide()` on the app in front. No permission.
+    case hideFrontApp
+    /// The menu bar's clock pressed through the Accessibility API, which opens Notification Center.
+    case menuBarClock(owner: String)
     case unavailable(reason: String)
 
     var summary: String {
@@ -36,6 +45,12 @@ enum SystemActionRoute: Equatable, Sendable {
         case .shortcutsCommand: "shortcuts run (no permission)"
         case .shortcutsURL: "shortcuts:// URL (no permission; brings Shortcuts forward)"
         case .keys(let display): "post \(display) (needs Accessibility; granted)"
+        case .systemKeys(let key):
+            "post \(key.display)\(key.id.map { ", Keyboard Shortcuts entry \($0)" } ?? "")"
+                + " (needs Accessibility; granted)"
+        case .window(let command): command.summary
+        case .hideFrontApp: "hide the app in front (no permission)"
+        case .menuBarClock(let owner): "press the menu bar clock held by \(owner) (needs Accessibility; granted)"
         case .unavailable(let reason): "unavailable: \(reason)"
         }
     }
@@ -105,6 +120,24 @@ enum SystemActionRoute: Equatable, Sendable {
             return .shortcutsURL(name: name)
         case .keyboardShortcut(let combo):
             return AXIsProcessTrusted() ? .keys(display: combo.display) : .unavailable(reason: "Needs Accessibility")
+        case .screenshotArea, .screenshotAreaToClipboard, .spotlight, .previousSpace, .nextSpace, .emojiAndSymbols:
+            // The keys as the user has them now: a moved shortcut is pressed where it is, a disabled one not at all.
+            guard let key = SystemHotKey.current(for: action, in: SymbolicHotKeys.read()) else {
+                return .unavailable(reason: "Not a system action")
+            }
+            guard key.enabled else { return .unavailable(reason: "Shortcut is off in Keyboard settings") }
+            return AXIsProcessTrusted() ? .systemKeys(key) : .unavailable(reason: "Needs Accessibility")
+        case .fillOrCenterWindow, .minimizeWindow, .toggleFullScreen, .closeWindow, .moveToNextDisplay:
+            guard let command = WindowCommand(action) else { return .unavailable(reason: "Not a window action") }
+            return AXIsProcessTrusted() ? .window(command) : .unavailable(reason: "Needs Accessibility")
+        case .hideApp:
+            return .hideFrontApp
+        case .notificationCenter:
+            guard AXIsProcessTrusted() else { return .unavailable(reason: "Needs Accessibility") }
+            guard let clock = MenuBarClock.find() else { return .unavailable(reason: "No clock in the menu bar") }
+            return .menuBarClock(owner: clock.owner)
+        case .sleepDisplay:
+            return .displaySleep
         case .none, .playPause, .nextTrack, .previousTrack, .skipForward, .skipBackward, .muteToggle:
             return .unavailable(reason: "Not a system action")
         }
@@ -145,8 +178,16 @@ enum SystemActionRoute: Equatable, Sendable {
             guard let url = components.url else { return "Bad shortcut name" }
             NSWorkspace.shared.open(url)
             return nil
-        case .keys:
+        case .keys, .window:
             return "Handled by SystemActions"
+        case .systemKeys(let key):
+            return SystemActions.press(
+                keyCode: CGKeyCode(key.keyCode), flags: CGEventFlags(rawValue: key.modifiers), times: 1)
+        case .hideFrontApp:
+            guard let app = NSWorkspace.shared.frontmostApplication else { return "No app to hide" }
+            return app.hide() ? nil : "Can’t hide this app"
+        case .menuBarClock:
+            return MenuBarClock.press()
         case .unavailable(let reason):
             return reason
         }
@@ -181,6 +222,8 @@ enum SystemActionRoute: Equatable, Sendable {
     private var observers: [any NSObjectProtocol] = []
     private let levels: LevelController
     private let placer = WindowPlacer()
+    /// Whether window actions glide the window: the top edge's "animate windows" setting, kept by the engine.
+    var glidesWindows = true
 
     init(levels: LevelController) {
         self.levels = levels
@@ -227,6 +270,7 @@ enum SystemActionRoute: Equatable, Sendable {
         }
         let route = SystemActionRoute.resolve(action)
         actionLog.info("\(action.logTitle, privacy: .public): \(route.summary, privacy: .public)")
+        if case .window(let command) = route { return placer.perform(command, glide: glidesWindows) }
         return route.run()
     }
 
@@ -314,7 +358,7 @@ enum SystemActionRoute: Equatable, Sendable {
     }
 
     /// Sends a key press `times` times. Needs Accessibility.
-    private static func press(keyCode: CGKeyCode, flags: CGEventFlags, times: Int) -> String? {
+    static func press(keyCode: CGKeyCode, flags: CGEventFlags, times: Int) -> String? {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return "Could not send the key" }
         for _ in 0..<times {
             for down in [true, false] {

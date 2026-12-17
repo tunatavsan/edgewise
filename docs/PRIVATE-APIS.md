@@ -232,6 +232,18 @@ system's glass alone, so that is gone.
   margins" in Desktop & Dock): read before each placement so Edgewise keeps the same gap as macOS's own tiling (8 points
   when the spacing is not set, measured by others against the system's Fill on macOS 26). Never written. If they cannot
   be read, windows are placed without margins.
+- The `AppleSymbolicHotKeys` preference of `com.apple.symbolichotkeys` (Keyboard Shortcuts): read before Spotlight,
+  previous or next Space and the area screenshots, so Edgewise presses each shortcut where the user has it (entries
+  64, 79, 81, 30 and 31; each value is the character, the key code and the modifier bits) and reports one that is
+  turned off instead of pressing it. Never written. If it cannot be read, or an entry is missing (the list holds only
+  shortcuts that were ever changed), the standard keys are pressed: ⌘Space, ⌃←, ⌃→, ⇧⌘4, ⌃⇧⌘4.
+- The menu bar clock as an Accessibility element: a menu extra with the identifier `com.apple.menuextra.clock`, found
+  in the extras menu bar of `com.apple.MenuBarAgent` (seen on macOS 27) or of `com.apple.controlcenter` (where earlier
+  systems keep it; also looked in `com.apple.systemuiserver`), and pressed
+  through the public Accessibility API to open Notification Center, which has no public way in. It is found by its
+  identifier only, never by position or title. If it is not there, the action says "No clock in the menu bar".
+- The `AXFullScreen` window attribute, which has no constant in the headers: read by window placement, and turned
+  over by the full screen action.
 - Hardware-level media key events (`NSEvent` subtype 8, key codes 0 to 3 and 7) in the tap that serves the keyboard's volume
   and brightness keys. The tap needs Accessibility; a key Edgewise does not serve passes to the system untouched.
 
@@ -247,6 +259,8 @@ system's glass alone, so that is gone.
 | CoreDock | App windows, Show desktop (Mission Control and Apps open their apps) | Everything else |
 | `SACLockScreenImmediate` | Instant lock (falls back to display sleep) | Everything else |
 | `_AXUIElementGetWindow` | Nothing visible (windows are told apart by their element) | Window placement and restore |
+| The clock's identifier `com.apple.menuextra.clock` | The Notification Center action | Everything else |
+| The `com.apple.symbolichotkeys` list's layout | Shortcuts the user moved (the standard keys are pressed) | Everything else |
 | MediaRemote reading | Song card, position-based skips | Play, pause, next, previous, skip by interval, through the fallbacks |
 | MediaRemote sending | Direct commands (falls back to media keys for track commands) | Reading, everything else |
 | AppKit asking the window for its active look | The HUD glass's active look (it turns paler) | The HUD |

@@ -55,6 +55,13 @@ enum Devices {
         let actions: [(String, Action)] = [
             ("Mission Control", .missionControl), ("App Exposé", .appExpose), ("Show Desktop", .showDesktop),
             ("Apps", .launchpad), ("Lock Screen", .lockScreen), ("Screenshot", .screenshot),
+            ("Screenshot of an area", .screenshotArea), ("Area to the clipboard", .screenshotAreaToClipboard),
+            ("Spotlight", .spotlight), ("Notification Center", .notificationCenter),
+            ("Emoji & Symbols", .emojiAndSymbols), ("Sleep display", .sleepDisplay),
+            ("Previous Space", .previousSpace), ("Next Space", .nextSpace),
+            ("Fill or center window", .fillOrCenterWindow), ("Minimize window", .minimizeWindow),
+            ("Full screen", .toggleFullScreen), ("Close window", .closeWindow), ("Hide app", .hideApp),
+            ("Next display", .moveToNextDisplay),
             ("Open app", .openApp(bundleID: "com.example.app")), ("Run a shortcut", .runShortcut(name: "Example")),
             ("Keyboard shortcut", .keyboardShortcut(KeyCombo(keyCode: 48, modifiers: 0, display: "a shortcut"))),
         ]

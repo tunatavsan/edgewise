@@ -221,4 +221,49 @@ import Testing
         let ax = PlacementGeometry.accessibilityRect(fromAppKit: right, primary: primary)
         #expect(ax == CGRect(x: -1280, y: -315, width: 1280, height: 1415))
     }
+
+    @Test func theNextDisplayGoesLeftToRightAndRoundAgain() {
+        // In array order: the primary in the middle, the larger display to its left, the small one above the primary.
+        let screens = [primary, left, above]
+        // Reading order: left (-2560), primary (0, its top lower than the one above), above (100).
+        #expect(PlacementGeometry.nextScreenIndex(after: 1, in: screens) == 0)
+        #expect(PlacementGeometry.nextScreenIndex(after: 0, in: screens) == 2)
+        #expect(PlacementGeometry.nextScreenIndex(after: 2, in: screens) == 1)
+        #expect(PlacementGeometry.nextScreenIndex(after: 0, in: [primary]) == nil)
+        #expect(PlacementGeometry.nextScreenIndex(after: 3, in: screens) == nil)
+        // Two sharing a left edge: the upper one first.
+        let stacked = [primary, CGRect(x: 0, y: 900, width: 1440, height: 900)]
+        #expect(PlacementGeometry.nextScreenIndex(after: 1, in: stacked) == 0)
+        #expect(PlacementGeometry.nextScreenIndex(after: 0, in: stacked) == 1)
+    }
+
+    @Test func aWindowKeepsItsPlaceAndSizeInProportionOnTheNextDisplay() {
+        let from = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let to = CGRect(x: -2560, y: -200, width: 2560, height: 1415)
+        // The left half stays the left half, the right half the right half, a centred window centred.
+        #expect(
+            PlacementGeometry.relocated(CGRect(x: 0, y: 0, width: 720, height: 875), from: from, to: to)
+                == CGRect(x: -2560, y: -200, width: 1280, height: 1415))
+        #expect(
+            PlacementGeometry.relocated(CGRect(x: 720, y: 0, width: 720, height: 875), from: from, to: to)
+                == CGRect(x: -1280, y: -200, width: 1280, height: 1415))
+        let centred = PlacementGeometry.relocated(CGRect(x: 360, y: 219, width: 720, height: 437), from: from, to: to)
+        #expect(abs(centred.midX - to.midX) <= 1)
+        #expect(abs(centred.midY - to.midY) <= 1)
+        // And back again to where it was.
+        #expect(
+            PlacementGeometry.relocated(CGRect(x: -1280, y: -200, width: 1280, height: 1415), from: to, to: from)
+                == CGRect(x: 720, y: 0, width: 720, height: 875))
+    }
+
+    @Test func aWindowHangingOffItsScreenLandsInsideTheNextOne() {
+        let from = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let to = CGRect(x: 1440, y: 0, width: 1920, height: 1055)
+        let hanging = CGRect(x: -200, y: -100, width: 1800, height: 1000)
+        let moved = PlacementGeometry.relocated(hanging, from: from, to: to)
+        #expect(to.contains(moved))
+        #expect(moved.width == to.width)
+        #expect(moved.minX == to.minX)
+        #expect(moved.minY == to.minY)
+    }
 }

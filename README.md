@@ -36,9 +36,19 @@ haptic and a small dark glass display above the Dock, and every gesture can be b
   nits. The boost switches itself off on battery below 20 %, when the Mac runs hot, when the screen sleeps or locks, and
   it stays out of the way when another app already boosts the panel.
 - **Headphone limit.** With headphones on, a volume slide that starts below 70 % stops at 70 %; push again to go past it.
-- **Every trigger is rebindable.** The three taps, the two flicks and the two corners each run an action from a library:
-  play or pause, next, previous, skip forward or back, mute, Mission Control, app windows, show desktop, apps, lock
-  screen, screenshot, open an app, run a Shortcut, or press a keyboard shortcut. The edges can be set to volume,
+- **Every trigger is rebindable.** The three taps, the two flicks and the two corners each run an action from a library,
+  grouped as in the window:
+  - *Media:* play or pause, next, previous, skip forward or back, mute.
+  - *Windows:* fill or center the window in front (the top edge's middle, with the same glide), minimize it, full
+    screen on or off, close it, hide its app, move it to the next display (same place and size, in proportion),
+    Mission Control, app windows, show desktop, apps, previous or next Space.
+  - *System:* Spotlight, Notification Center, Emoji & Symbols, lock screen, sleep display.
+  - *Screenshots:* an area to a file or to the clipboard (the system's own ⇧⌘4 and ⌃⇧⌘4, so no screen recording
+    permission), or the screenshot tools.
+  - *Custom:* open an app, run a Shortcut, or press a keyboard shortcut.
+
+  Spotlight, the Spaces and the screenshots press the system's own shortcuts as Keyboard Shortcuts has them now: one
+  you moved is pressed where it is, one you turned off is reported instead. The edges can be set to volume,
   brightness or off; the top edge to window placement, app switcher, sound outputs, tabs or off.
 - **One display, above the Dock.** A single island of dark Liquid Glass at the bottom centre, through which the desktop
   still shows, that changes shape for whatever comes next: the volume with the output it plays through, brightness in
@@ -99,7 +109,7 @@ Edgewise reads touches and drives haptics with no permission at all. It asks for
 |---|---|
 | The keyboard's volume and brightness keys handled by Edgewise (with its own display) | Slides on the left and right edges |
 | Taking back the click macOS makes of a bottom-strip tap (tap to click) | The bottom strip's taps and flicks, but with tap to click on, macOS also clicks under the pointer |
-| Actions that press a keyboard shortcut | Every other action in the library |
+| Actions that press a shortcut or reach into another app: keyboard shortcuts, Spotlight, Spaces, Emoji & Symbols, screenshots of an area, Notification Center, and the window actions except Hide app | Every other action in the library |
 | The media-key fallback, for a player that does not take the system's media command | Media commands through the system's media controls |
 | Window placement and tab switching on the top edge | App switching on the top edge |
 | | Haptics, the display, calibration |

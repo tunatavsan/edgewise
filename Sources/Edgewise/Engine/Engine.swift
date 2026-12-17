@@ -104,6 +104,7 @@ import os
         hud.configure(settings.appearance)
         haptics.configure(settings.feedback)
         core.apply(settings)
+        system.glidesWindows = settings.top.animateWindows
         media.start { [weak self] item in self?.nowPlayingChanged(item) }
         input.observeProblems { [weak self] _ in self?.refreshHealth() }
         observe()
@@ -254,6 +255,7 @@ import os
         let old = applied
         applied = new
         core.apply(new)
+        system.glidesWindows = new.top.animateWindows
         if new.feedback != old.feedback { haptics.configure(new.feedback) }
         if new.appearance != old.appearance { hud.configure(new.appearance) }
         updateRunning()
