@@ -2,77 +2,42 @@ import AppKit
 import EdgewiseCore
 import SwiftUI
 
-/// What kind of thing an action or a zone does; decides its tint everywhere.
-enum ActionCategory: CaseIterable {
-    case volume, brightness, media, navigation, system, none
-
-    var tint: Color {
-        switch self {
-        case .volume: Palette.volume
-        case .brightness: Palette.brightness
-        case .media: Palette.media
-        case .navigation: Palette.navigation
-        case .system: Palette.system
-        case .none: Palette.neutral
-        }
-    }
-
-    var nsTint: NSColor {
-        switch self {
-        case .volume: Tints.volume
-        case .brightness: Tints.brightness
-        case .media: Tints.media
-        case .navigation: Tints.navigation
-        case .system: Tints.system
-        case .none: Tints.neutral
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .volume: "Volume"
-        case .brightness: "Brightness"
-        case .media: "Media"
-        case .navigation: "Switching"
-        case .system: "System"
-        case .none: "Off"
-        }
-    }
-}
-
-/// How the UI names and draws an action. `Action.title` and `Action.symbol` are the contract's words; these add the
-/// skip length and the chosen app so a tile can say "Back 10 s" or "Open Notes".
+/// How the interface names, draws and sorts actions. `Action.title` and `Action.symbol` are the contract's words;
+/// these add the skip length and the chosen app so a tile can say "Back 10 s" or "Open Notes".
 @MainActor enum ActionStyle {
     static func category(_ action: Action) -> ActionCategory {
         switch action {
         case .none: .none
-        case .muteToggle: .volume
+        case .muteToggle: .sound
         case .playPause, .nextTrack, .previousTrack, .skipForward, .skipBackward: .media
+        case .missionControl, .appExpose, .showDesktop, .launchpad: .switching
         default: .system
         }
     }
 
     static func symbol(_ action: Action, skipSeconds: Double) -> String {
         let seconds = Int(skipSeconds.rounded())
-        let skippable = MediaSettings.skipChoices.contains(Double(seconds))
+        let drawn = MediaSettings.skipChoices.contains(Double(seconds))
         switch action {
-        case .skipBackward: return skippable ? "gobackward.\(seconds)" : "gobackward"
-        case .skipForward: return skippable ? "goforward.\(seconds)" : "goforward"
+        case .skipBackward: return drawn ? "gobackward.\(seconds)" : "gobackward"
+        case .skipForward: return drawn ? "goforward.\(seconds)" : "goforward"
         default: return action.symbol
         }
     }
 
-    /// A short label for a tile: a few words at most.
+    /// A few words for a tile or a zone.
     static func shortTitle(_ action: Action, skipSeconds: Double) -> String {
         let seconds = Int(skipSeconds.rounded())
         switch action {
         case .none: return "Nothing"
-        case .playPause: return "Play · Pause"
+        case .playPause: return "Play/Pause"
         case .nextTrack: return "Next"
         case .previousTrack: return "Previous"
         case .skipForward: return "Forward \(seconds) s"
         case .skipBackward: return "Back \(seconds) s"
         case .muteToggle: return "Mute"
+        case .appExpose: return "App windows"
+        case .launchpad: return "Apps"
         case .openApp(let bundleID): return AppLookup.name(for: bundleID) ?? "Open app"
         case .runShortcut(let name): return name
         case .keyboardShortcut(let combo): return combo.display
@@ -80,7 +45,7 @@ enum ActionCategory: CaseIterable {
         }
     }
 
-    /// The full name for a picker or the inspector.
+    /// The full name, for the inspector.
     static func title(_ action: Action, skipSeconds: Double) -> String {
         let seconds = Int(skipSeconds.rounded())
         switch action {
@@ -95,6 +60,40 @@ enum ActionCategory: CaseIterable {
     static func appIcon(_ action: Action) -> NSImage? {
         if case .openApp(let bundleID) = action { return AppLookup.icon(for: bundleID) }
         return nil
+    }
+}
+
+/// The action grid's groups, in order. Actions that need a value (an app, a shortcut, keys) are chosen with a
+/// sheet of their own and stand for their whole kind in the grid.
+enum ActionGroup: CaseIterable, Identifiable {
+    case media, soundAndLight, windowsAndSpaces, appsAndShortcuts, keys
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .media: "Media"
+        case .soundAndLight: "Sound & light"
+        case .windowsAndSpaces: "Windows & spaces"
+        case .appsAndShortcuts: "Apps & shortcuts"
+        case .keys: "Keys"
+        }
+    }
+
+    /// What a tile in the group stands for.
+    enum Entry: Hashable {
+        case action(Action)
+        case chooseApp, chooseShortcut, recordKeys
+    }
+
+    var entries: [Entry] {
+        switch self {
+        case .media: [.action(.playPause), .action(.previousTrack), .action(.nextTrack), .action(.skipBackward), .action(.skipForward)]
+        case .soundAndLight: [.action(.muteToggle)]
+        case .windowsAndSpaces: [.action(.missionControl), .action(.appExpose), .action(.showDesktop), .action(.launchpad)]
+        case .appsAndShortcuts: [.chooseApp, .chooseShortcut, .action(.screenshot), .action(.lockScreen)]
+        case .keys: [.recordKeys]
+        }
     }
 }
 
@@ -127,8 +126,8 @@ enum ActionCategory: CaseIterable {
 extension EdgeAction {
     var category: ActionCategory {
         switch self {
-        case .volume: .volume
-        case .brightness: .brightness
+        case .volume: .sound
+        case .brightness: .light
         case .off: .none
         }
     }
@@ -161,16 +160,16 @@ extension TopMode {
 
     var symbol: String {
         switch self {
-        case .appSwitcher: "macwindow.on.rectangle"
-        case .tabs: "rectangle.split.3x1"
+        case .appSwitcher: "square.stack.3d.forward.dottedline.fill"
+        case .tabs: "rectangle.topthird.inset.filled"
         case .off: "minus"
         }
     }
 
     var explanation: String {
         switch self {
-        case .appSwitcher: "Rest a finger on the top edge until it ticks, then slide sideways through your open apps. Lift to switch."
-        case .tabs: "Rest a finger on the top edge until it ticks, then slide sideways through the tabs of the front app."
+        case .appSwitcher: "Steps through your open apps, most recent first. Lift to switch."
+        case .tabs: "Steps through the tabs of the app in front. Needs Accessibility."
         case .off: "The top edge does nothing."
         }
     }
@@ -191,6 +190,14 @@ extension BottomZone {
         case .left: .bottomLeftTap
         case .middle: .bottomMiddleTap
         case .right: .bottomRightTap
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .left: "Bottom left"
+        case .middle: "Bottom middle"
+        case .right: "Bottom right"
         }
     }
 }
@@ -214,9 +221,9 @@ extension GlassLook {
 
     var explanation: String {
         switch self {
-        case .dock: "Glossy and tinted, bends the edges like the Dock"
-        case .lens: "Nearly invisible, with a magnifying rim"
-        case .clear: "The system's clear glass: soft blur"
+        case .dock: "Glossy and tinted, bends the edges like the Dock."
+        case .lens: "Nearly invisible, with a magnifying rim."
+        case .clear: "The system’s clear glass: a soft blur."
         }
     }
 }

@@ -1,7 +1,8 @@
 import AppKit
 import os
 
-/// The menu bar app's lifecycle: the pointer's safety net, the engine, and a quit that puts everything back.
+/// The app's lifecycle: the pointer's safety net, the engine, reopening the window, and a quit that puts everything
+/// back.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let log = Logger(subsystem: "com.tavsan.edgewise", category: "app")
     private var engine: Engine?

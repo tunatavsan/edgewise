@@ -2,12 +2,12 @@ import AppKit
 import EdgewiseCore
 import SwiftUI
 
-/// Renders every page of the main window (light and dark), the menu bar panel and the app icon to PNG files, offscreen
-/// and with invented data: `Edgewise --snapshot-ui=<folder>`. Nothing is put on screen.
+/// Renders the window in each of its modes and states (light and dark) to PNG files, offscreen and with invented
+/// data: `Edgewise --snapshot-ui=<folder>`. Nothing is put on screen.
 ///
-/// Liquid Glass and the window's sidebar material are composited by the window server and cannot be captured
-/// offscreen, so snapshots draw their flat stand-ins (`isSnapshot`); layout, type, colour and content are the real
-/// views'. Controls draw as in a window that is not in front.
+/// Liquid Glass and the window's toolbar are composited by the window server and cannot be captured offscreen, so
+/// snapshots draw flat stand-ins (`isSnapshot`), including a plain title bar with the traffic lights where macOS puts
+/// them; layout, type, colour and content are the real views'. Controls draw as in a window that is not in front.
 @MainActor enum UISnapshot {
     enum Look: String, CaseIterable {
         case light, dark
@@ -26,47 +26,59 @@ import SwiftUI
             let url = folder.appendingPathComponent(name + ".png")
             if (try? data.write(to: url)) != nil { written.append(url.lastPathComponent) }
         }
+        func shoot(
+            _ name: String, _ state: AppState, _ navigator: Navigator, touches: [LiveTouches.Snapshot] = [],
+            looks: [Look] = Look.allCases
+        ) {
+            for look in looks {
+                save(window(state: state, navigator: navigator, primer: touches, look: look), "\(name)-\(look.rawValue)")
+            }
+        }
 
         let actions = PreviewActions()
-        let state = UIFixtures.state(.standard, actions: actions)
+
+        // Gestures: the pad alone, then each kind of zone with its inspector.
+        let standard = UIFixtures.state(.standard, actions: actions)
         let navigator = Navigator()
-        let primer = UIFixtures.touches()
-
-        for page in MainPage.allCases {
-            navigator.page = page
-            for look in Look.allCases {
-                save(window(state: state, navigator: navigator, primer: primer, look: look), "page-\(page.rawValue)-\(look.rawValue)")
-            }
+        shoot("gestures-none", standard, navigator)
+        let zones: [(String, PadZone, [LiveTouches.Snapshot], [Look])] = [
+            ("gestures-edge", .edge(.right), UIFixtures.slide(.right), Look.allCases),
+            ("gestures-bottom", .bottom(.middle), UIFixtures.rest(at: CGPoint(x: 0.5, y: 0.06)), Look.allCases),
+            ("gestures-flick", .flick, UIFixtures.flick(), [.dark]),
+            ("gestures-top", .top, UIFixtures.rest(at: CGPoint(x: 0.5, y: 0.9)), [.dark]),
+            ("gestures-corner", .corner(.topLeft), UIFixtures.rest(at: CGPoint(x: 0.04, y: 0.95)), Look.allCases),
+        ]
+        for (name, zone, touches, looks) in zones {
+            navigator.selection = zone
+            shoot(name, standard, navigator, touches: touches, looks: looks)
         }
-        // The map with other zones selected, to check the inspector's other forms.
-        navigator.page = .gestures
-        for (zone, name) in [(PadZone.top, "top"), (.corner(.topRight), "corner"), (.flick, "flick")] {
-            navigator.zone = zone
-            save(window(state: state, navigator: navigator, primer: primer, look: .dark), "page-gestures-\(name)-dark")
-        }
-        navigator.zone = .bottom(.middle)
-
-        // Calibration through its phases.
-        navigator.page = .calibration
-        for fixture in UIFixtures.calibrationFixtures(actions: actions) {
-            for look in Look.allCases {
-                save(
-                    window(state: fixture.state, navigator: navigator, primer: fixture.touches, look: look),
-                    "page-calibration-\(fixture.name)-\(look.rawValue)")
-            }
-        }
+        navigator.selection = .bottom(.left)
+        navigator.choosing = .bottomLeftTap
+        shoot("gestures-grid", standard, navigator)
+        navigator.selection = nil
 
         let troubled = UIFixtures.state(.problem, actions: actions)
-        navigator.page = .overview
-        save(window(state: troubled, navigator: navigator, primer: [], look: .light), "page-overview-problem-light")
+        shoot("gestures-health", troubled, navigator)
+        let off = UIFixtures.state(.off, actions: actions)
+        shoot("gestures-off", off, navigator, looks: [.dark])
 
-        for look in Look.allCases {
-            save(panel(state: state, look: look), "menu-panel-\(look.rawValue)")
+        // Calibrate through its phases.
+        navigator.mode = .calibrate
+        for fixture in UIFixtures.calibrationFixtures(actions: actions) {
+            shoot("calibrate-\(fixture.name)", fixture.state, navigator, touches: fixture.touches)
         }
-        save(panel(state: troubled, look: .dark), "menu-panel-problem-dark")
 
-        save(icon(size: 512), "app-icon")
-        save(statusGlyphs(), "menu-bar-glyphs")
+        // Settings, scrolled to each section.
+        navigator.mode = .settings
+        for section in SettingsSection.allCases {
+            navigator.settingsSection = section
+            shoot(
+                "settings-\(section.rawValue)", standard, navigator,
+                looks: section == .general || section == .edges || section == .about ? Look.allCases : [.dark])
+        }
+        navigator.settingsSection = .general
+        shoot("settings-problem", troubled, navigator, looks: [.light])
+
         return written
     }
 
@@ -75,62 +87,10 @@ import SwiftUI
     private static func window(
         state: AppState, navigator: Navigator, primer: [LiveTouches.Snapshot], look: Look
     ) -> NSBitmapImageRep? {
-        let view = MainView(state: state, navigator: navigator)
+        let view = SnapshotWindow(state: state, navigator: navigator)
             .environment(\.isSnapshot, true)
             .environment(\.fingerPrimer, primer)
-        return capture(view, size: Design.Metrics.mainWindow, look: look)
-    }
-
-    private static func panel(state: AppState, look: Look) -> NSBitmapImageRep? {
-        let shape = RoundedRectangle(cornerRadius: Design.Radius.panel, style: .continuous)
-        let content = MenuPanelView(state: state)
-            .background(shape.fill(.background.opacity(0.94)))
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Palette.groupStroke, lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
-            .padding(36)
-            .background(Desktop())
-            .environment(\.isSnapshot, true)
-        let fitting = NSHostingView(rootView: content).fittingSize
-        return capture(content, size: fitting, look: look)
-    }
-
-    private static func icon(size: CGFloat) -> NSBitmapImageRep? {
-        guard let image = AppIconImage.image,
-            let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
-                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
-                bitsPerPixel: 0)
-        else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        image.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
-        NSGraphicsContext.restoreGraphicsState()
-        return rep
-    }
-
-    /// The menu bar glyph in its states, on a light and a dark bar, at 2× and 6×.
-    private static func statusGlyphs() -> NSBitmapImageRep? {
-        let states = [(true, false), (false, false), (true, true)]
-        let view = VStack(spacing: 0) {
-            ForEach([Look.light, .dark], id: \.self) { look in
-                HStack(spacing: 28) {
-                    ForEach(Array(states.enumerated()), id: \.offset) { _, state in
-                        let glyph = Image(nsImage: StatusGlyph.image(enabled: state.0, problem: state.1))
-                        HStack(spacing: 16) {
-                            glyph.renderingMode(.template)
-                            glyph.renderingMode(.template).resizable().interpolation(.none).frame(width: 60, height: 48)
-                        }
-                    }
-                }
-                .foregroundStyle(look == .light ? Color.black.opacity(0.85) : .white)
-                .padding(20)
-                .frame(maxWidth: .infinity)
-                .background(look == .light ? Color(white: 0.93) : Color(white: 0.16))
-            }
-        }
-        .frame(width: 520)
-        return capture(view, size: CGSize(width: 520, height: 176), look: .light)
+        return capture(view, size: Theme.Metrics.window, look: look)
     }
 
     // MARK: Capture
@@ -146,8 +106,8 @@ import SwiftUI
         window.appearance = look.appearance
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        // SwiftUI settles layout, images and the live drawing's primer over a few run loop turns.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        // SwiftUI settles layout, scrolling, images and the live drawing's primer over a few run loop turns.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         host.layoutSubtreeIfNeeded()
         host.display()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
@@ -158,12 +118,61 @@ import SwiftUI
     }
 }
 
-/// A calm desktop behind the panel snapshot, so its edges and shadow read.
-private struct Desktop: View {
+/// The window as macOS would draw it: the content under a toolbar with the traffic lights, the mode control and
+/// the on/off switch. The real toolbar is AppKit's; this stands in for it in snapshots only.
+private struct SnapshotWindow: View {
+    let state: AppState
+    let navigator: Navigator
+
     var body: some View {
-        LinearGradient(
-            colors: [Color(nsColor: NSColor(hex: 0x6E8FB8)), Color(nsColor: NSColor(hex: 0x9A86B5)),
-                Color(nsColor: NSColor(hex: 0xC7A0A6))],
-            startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack(alignment: .top) {
+            MainView(state: state, navigator: navigator)
+                .safeAreaPadding(.top, Theme.Metrics.toolbar)
+            // The toolbar's scroll edge effect: content scrolled under it fades out.
+            LinearGradient(
+                stops: [.init(color: Ground.canvas, location: 0), .init(color: Ground.canvas, location: 0.6),
+                    .init(color: Ground.canvas.opacity(0), location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: Theme.Metrics.toolbar + Theme.Space.two)
+            .allowsHitTesting(false)
+            SnapshotToolbar(state: state, navigator: navigator)
+        }
+    }
+}
+
+private struct SnapshotToolbar: View {
+    let state: AppState
+    let navigator: Navigator
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                light(0xFF5F57, 0xE0443E)
+                light(0xFEBC2E, 0xDEA123)
+                light(0x28C840, 0x1AAB29)
+                Spacer()
+                Toggle("On", isOn: .constant(state.settings.enabled))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 16)
+            Picker("Mode", selection: .constant(navigator.mode)) {
+                ForEach(WindowMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        }
+        .frame(height: Theme.Metrics.toolbar)
+    }
+
+    private func light(_ fill: UInt32, _ rim: UInt32) -> some View {
+        Circle()
+            .fill(Color(nsColor: NSColor(hex: fill)))
+            .overlay(Circle().strokeBorder(Color(nsColor: NSColor(hex: rim)), lineWidth: 0.5))
+            .frame(width: 12, height: 12)
     }
 }

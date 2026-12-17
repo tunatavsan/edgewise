@@ -21,59 +21,83 @@ import EdgewiseCore
 /// Invented sample states for snapshots: no data from this Mac, no song from anyone's library.
 @MainActor enum UIFixtures {
     enum Variant {
-        /// Everything works, a song plays, a finger slides up the right edge.
+        /// Everything works and a song plays.
         case standard
         /// Accessibility is missing and nothing plays.
         case problem
+        /// Edgewise is switched off.
+        case off
     }
 
-    /// A defaults domain nothing else uses and the fixtures never write to: `AppState` only saves when its settings
-    /// change, and the fixtures do not change them.
-    static let defaultsSuite = "com.tavsan.edgewise.ui-fixture"
-
     static func state(_ variant: Variant, actions: PreviewActions) -> AppState {
-        let state = AppState(defaults: UserDefaults(suiteName: defaultsSuite) ?? .standard)
+        // Defaults that keep nothing: fixtures change settings (a zone's size, the switch) and must never save them.
+        let state = AppState(defaults: ScratchDefaults(suiteName: "com.tavsan.edgewise.ui-fixture") ?? ScratchDefaults())
         state.actions = actions
+        state.settings.calibratedAt = Date().addingTimeInterval(-3 * 86_400)
+        state.settings.enabled = variant != .off
         state.health = EngineHealth(
             trackpad: TrackpadInfo(name: "Built-in Trackpad", surface: .macBookPro14, multitouchID: 0, isBuiltIn: true),
-            touchesAvailable: true, accessibility: variant == .standard, mediaReader: true,
+            touchesAvailable: true, accessibility: variant != .problem, mediaReader: true,
             problem: variant == .problem ? "Accessibility is off" : nil)
         state.levels = LevelReadout(
             volume: 0.62, muted: false, output: "MacBook Pro Speakers", brightness: 0.71, nits: 350, boostOn: false)
         state.launchAtLogin = true
-        guard variant == .standard else { return state }
+        guard variant != .problem else { return state }
         state.nowPlaying = NowPlaying(
             bundleID: "com.apple.Music", title: "Glass Harbour", artist: "The Quiet Engines", album: "Low Tide Hours",
             duration: 247, elapsed: 96, timestamp: Date(), rate: 1, artwork: artwork(), artworkID: "fixture-cover")
-        let now = Date()
-        let log: [(TimeInterval, String, String?, String, Bool)] = [
-            (900, "Top edge", "Switched to Calendar", "macwindow.on.rectangle", true),
-            (720, "Ignored: palm", "Right edge · contact too large", "hand.raised", false),
-            (540, "Slide on the left edge", "Brightness 350 nits", "sun.max.fill", true),
-            (360, "Double-tap top-left corner", "Mission Control", "rectangle.3.group", true),
-            (180, "Flick right along the bottom", "Next track", "forward.end.fill", true),
-            (64, "Ignored: typing", "Left edge · 0.3 s after a key", "keyboard", false),
-            (38, "Slide on the right edge", "Volume 62 %", "speaker.wave.2.fill", true),
-            (7, "Tap bottom middle", "Play or pause", "playpause.fill", true),
-        ]
-        for (age, title, detail, symbol, accepted) in log {
-            state.log(
-                GestureLogEntry(
-                    date: now.addingTimeInterval(-age), title: title, detail: detail, symbol: symbol, accepted: accepted))
-        }
-        if let last = touches().last { state.live.write(last) }
         return state
     }
 
-    /// A finger sliding up the right edge (claimed) while another rests in the middle, about 120 ms of frames.
-    static func touches() -> [LiveTouches.Snapshot] {
+    // MARK: Touches
+
+    /// A finger sliding up an edge (claimed), about 120 ms of frames.
+    static func slide(_ edge: Edge) -> [LiveTouches.Snapshot] {
         (0..<15).map { frame in
             let t = Double(frame) / 14
-            let slide = Contact(id: 2, x: 0.952, y: 0.40 + 0.17 * t, size: 0.82, fingerID: 2)
-            let resting = Contact(id: 1, x: 0.30, y: 0.66, size: 0.74, fingerID: 3)
-            return LiveTouches.Snapshot(contacts: [resting, slide], claimedID: 2, time: 1000 + Double(frame) * 8)
+            let x = edge == .left ? 0.045 : 0.955
+            let slide = Contact(id: 2, x: x, y: 0.38 + 0.2 * t, size: 0.82, fingerID: 2)
+            return LiveTouches.Snapshot(contacts: [slide], claimedID: 2, time: 1000 + Double(frame) * 8)
         }
     }
+
+    /// A finger resting on a point, claimed or not.
+    static func rest(at point: CGPoint, claimed: Bool = true) -> [LiveTouches.Snapshot] {
+        (0..<6).map { frame in
+            let contact = Contact(id: 4, x: point.x, y: point.y + Double(frame) * 0.001, size: 0.72, fingerID: 2)
+            return LiveTouches.Snapshot(contacts: [contact], claimedID: claimed ? 4 : nil, time: 2000 + Double(frame) * 8)
+        }
+    }
+
+    /// A quick flick to the right low on the trackpad.
+    static func flick() -> [LiveTouches.Snapshot] {
+        (0..<10).map { frame in
+            let t = Double(frame) / 9
+            let contact = Contact(id: 5, x: 0.42 + 0.14 * t, y: 0.11, size: 0.7, fingerID: 2)
+            return LiveTouches.Snapshot(contacts: [contact], claimedID: 5, time: 3000 + Double(frame) * 8)
+        }
+    }
+
+    /// Two fingers scrolling down the middle of the pad.
+    static func scroll() -> [LiveTouches.Snapshot] {
+        (0..<15).map { frame in
+            let t = Double(frame) / 14
+            let left = Contact(id: 6, x: 0.44, y: 0.62 - 0.12 * t, size: 0.78, fingerID: 2)
+            let right = Contact(id: 7, x: 0.56, y: 0.64 - 0.12 * t, size: 0.8, fingerID: 3)
+            return LiveTouches.Snapshot(contacts: [left, right], time: 3000 + Double(frame) * 8)
+        }
+    }
+
+    /// Two palms resting at the bottom corners while typing.
+    static func palms() -> [LiveTouches.Snapshot] {
+        (0..<4).map { frame in
+            let left = Contact(id: 8, x: 0.1, y: 0.09, size: 1.7, fingerID: 7, elongation: 1.9)
+            let right = Contact(id: 9, x: 0.9, y: 0.11, size: 1.6, fingerID: 7, elongation: 1.8)
+            return LiveTouches.Snapshot(contacts: [left, right], time: 4000 + Double(frame) * 8)
+        }
+    }
+
+    // MARK: Artwork
 
     /// An abstract cover drawn in code.
     static func artwork() -> Data? {

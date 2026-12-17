@@ -11,7 +11,6 @@ import os
 /// `DispatchQueue.main.async`; starting and stopping input and taps runs on `lifecycle`.
 @MainActor final class Engine: AppActions {
     nonisolated private static let log = Logger(subsystem: "com.tavsan.edgewise", category: "engine")
-    static let welcomedKey = "welcomed"
     /// Skip taps this close together add up on the card (+10, +20 …).
     static let skipRunSeconds = 1.5
     /// A new song this soon after Edgewise asked for the next or previous one is that one, not a change by itself.
@@ -83,7 +82,7 @@ import os
         applied = state.settings
     }
 
-    /// The main window while it is open (the calibration page lives there).
+    /// The main window while it is open (calibration runs in it).
     static func mainWindow() -> NSWindow? {
         NSApp.windows.first { $0.isVisible && $0.contentViewController is NSHostingController<MainView> }
     }
@@ -94,7 +93,8 @@ import os
         state.actions = self
         let interface = EdgewiseInterface(state: state)
         self.interface = interface
-        interface.installStatusItem()
+        // Read before anything else runs: the launch event is current only now.
+        let atLogin = EdgewiseInterface.launchedAsLoginItem
         core.connect(hooks())
         let settings = state.settings
         hud.configure(settings.appearance)
@@ -108,11 +108,8 @@ import os
         refreshHealth()
         refreshLevels()
         refreshLaunchAtLogin()
-        // The first launch opens the window once, so a menu bar app is found.
-        if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
-            UserDefaults.standard.set(true, forKey: Self.welcomedKey)
-            openMainWindow()
-        }
+        // Edgewise has no menu bar item: opened by hand it shows its window; started at login it stays in the background.
+        if !atLogin { openMainWindow() }
     }
 
     /// Hands the pointer back, stops input and the taps, drops the boost so the gamma table goes back, then calls
