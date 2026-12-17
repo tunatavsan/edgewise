@@ -5,12 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 swift build -c release --product Kenar -Xswiftc -warnings-as-errors
+swift build -c release --product KenarNowPlaying -Xswiftc -warnings-as-errors
 BIN="$(swift build -c release --show-bin-path)"
 
 APP=dist/Kenar.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/Kenar" "$APP/Contents/MacOS/Kenar"
+# The now-playing reader: /usr/bin/perl loads it, so it is signed on its own, before the app seals it.
+cp "$BIN/libKenarNowPlaying.dylib" "$APP/Contents/Frameworks/libKenarNowPlaying.dylib"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
@@ -22,6 +25,7 @@ else
     IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')"
 fi
 [[ "$IDENTITY" == "-" ]] && IDENTITY=""
+codesign --force --sign "${IDENTITY:--}" "$APP/Contents/Frameworks/libKenarNowPlaying.dylib"
 codesign --force --options runtime --entitlements Resources/Kenar.entitlements --sign "${IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
 if [[ -n "$IDENTITY" ]]; then echo "Built $APP (signed)"; else echo "Built $APP (ad-hoc signed)"; fi
