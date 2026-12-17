@@ -337,8 +337,8 @@ struct WindowInspection {
         inFlight = InFlight(key: held.key, target: slot.target, generation: generation)
         let job = WindowMover.Job(
             window: held.window, application: held.application, target: slot.target, previous: held.frame.size,
-            area: slot.restores ? nil : held.area, primary: primary, glides: glides, generation: generation,
-            name: name)
+            area: slot.restores ? nil : held.area, bounds: held.area, primary: primary, glides: glides,
+            generation: generation, name: name)
         let key = held.key
         mover.run(job) { [weak self] outcome in
             guard let self else { return }
@@ -482,6 +482,8 @@ final class WindowMover: Sendable {
         var previous: CGSize
         /// The visible frame a window the app would not resize is kept inside; nil for a restore (exact frame).
         var area: CGRect?
+        /// The visible frame of the screen the window goes to: the glide's overshoot never carries it past.
+        var bounds: CGRect
         var primary: CGRect
         var glides: Bool
         var generation: Int
@@ -557,7 +559,7 @@ final class WindowMover: Sendable {
             report.fellBack = true
             return report
         }
-        let steps = WindowGlide.steps(from: start, to: job.target)
+        let steps = WindowGlide.steps(from: start, to: job.target, within: job.bounds)
         let clock = DispatchTime.now().uptimeNanoseconds
         var last = start
         for step in steps.dropLast() {

@@ -151,7 +151,7 @@ shares scale with the pad). They come from the author's recordings and are what 
 | Top edge, window placement | The middle (fill, or back again) | within 4 mm of where it rested; back to the middle within 3 mm |
 | Top edge, window placement | Directions | 8 sectors of 45°, kept 8° past a boundary; upward travel counts twice (the strip leaves little room above: 7 mm from its middle), so 2 mm up picks the top half |
 | Top edge, window placement | Resting in the middle calls it off | 1.5 s after it armed, unless it pointed somewhere first |
-| Top edge, window placement | The window's move | glides 0.28 s at 60 steps a second off the main thread (not under Reduce Motion); a step slower than 40 ms jumps to the end |
+| Top edge, window placement | The window's move | glides 0.5 s at 60 steps a second off the main thread (not under Reduce Motion) on a spring that passes the target by about 1.7 % of the way at 0.3 s and settles back, never past the screen's visible frame; a step slower than 40 ms jumps to the end |
 | Top edge | A second finger stops the scrub (and an edge slide stops a scrub from starting, and the other way round): any other contact in the top half, or one in the lower half that moves; a thumb resting there does not | 3 mm of movement |
 | Corner | Square zone | 14 mm; tap shaped like a bottom tap |
 | Corner | Second tap within | 350 ms of the first one lifting |
