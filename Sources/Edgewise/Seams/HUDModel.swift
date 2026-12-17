@@ -155,7 +155,12 @@ struct PlacementHUD: Sendable, Equatable {
     /// Index of the layout under the finger.
     var selected: Int
     /// Fractional progress toward the neighbouring layout (-1...1), so the highlight and the preview lead the finger.
+    /// Zero when the layouts are chosen by direction (`pointer`) rather than along a strip.
     var lead: Double
+    /// Where the finger is from where it rested, as a share of the distance that picks a direction (x right, y up;
+    /// within the unit circle is the middle): the dot the HUD's little screen shows under the finger. Zero when it
+    /// has not moved.
+    var pointer: CGVector = .zero
     var phase: ScrubHUD.Phase
     /// Where the window in front lands for each layout (same order as `layouts`), in AppKit screen coordinates (origin
     /// at the bottom left of the primary display), on the screen that holds that window. Empty when nothing can be
