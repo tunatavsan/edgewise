@@ -114,8 +114,40 @@ struct ScrubHUD: Sendable, Equatable {
 /// The top-edge window placement: the layouts along the edge, the one under the finger, and where the window in front
 /// will go when the finger lifts.
 struct PlacementHUD: Sendable, Equatable {
+    /// Where a slot puts the window. The engine chooses which slots the strip offers and in what order; the HUD draws
+    /// each slot's picture from its target (`targets[i]` within `screen`), so a new layout needs no new drawing.
     enum Layout: String, Sendable, Equatable, CaseIterable {
         case leftHalf, fill, rightHalf
+        case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
+        case topHalf, bottomHalf, topLeft, topRight, bottomLeft, bottomRight
+        /// A smaller window in the middle of the screen.
+        case center
+        /// Back to the frame the window had before Edgewise last placed it; the HUD marks it with a restore glyph.
+        case restore
+
+        /// The three the strip offered first; kept until the engine offers its own list.
+        static let standard: [Layout] = [.leftHalf, .fill, .rightHalf]
+
+        var title: String {
+            switch self {
+            case .leftHalf: "Left half"
+            case .fill: "Fill"
+            case .rightHalf: "Right half"
+            case .leftThird: "Left third"
+            case .centerThird: "Center third"
+            case .rightThird: "Right third"
+            case .leftTwoThirds: "Left two thirds"
+            case .rightTwoThirds: "Right two thirds"
+            case .topHalf: "Top half"
+            case .bottomHalf: "Bottom half"
+            case .topLeft: "Top left"
+            case .topRight: "Top right"
+            case .bottomLeft: "Bottom left"
+            case .bottomRight: "Bottom right"
+            case .center: "Center"
+            case .restore: "Restore"
+            }
+        }
     }
 
     /// The layouts in the order they lie along the edge, left to right.

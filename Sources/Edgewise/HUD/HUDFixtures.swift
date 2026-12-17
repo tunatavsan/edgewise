@@ -77,7 +77,7 @@ enum HUDFixtures {
         selected: Int, lead: Double = 0, phase: ScrubHUD.Phase = .scrubbing, visible: CGRect, failure: String? = nil
     ) -> PlacementHUD {
         PlacementHUD(
-            layouts: PlacementHUD.Layout.allCases, selected: selected, lead: lead, phase: phase,
+            layouts: PlacementHUD.Layout.standard, selected: selected, lead: lead, phase: phase,
             targets: failure == nil ? PlacementGeometry.targets(in: visible) : [], screen: visible,
             appName: failure == nil ? "Quillpad" : nil, failure: failure)
     }

@@ -893,12 +893,4 @@ struct HUDFrame: Equatable {
     }
 }
 
-extension PlacementHUD.Layout {
-    var title: String {
-        switch self {
-        case .leftHalf: "Left half"
-        case .fill: "Fill"
-        case .rightHalf: "Right half"
-        }
-    }
-}
+

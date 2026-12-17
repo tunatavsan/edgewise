@@ -344,7 +344,7 @@ final class EngineCore: @unchecked Sendable {
         case .windowPlacement:
             guard scrub.placement != nil else { return nil }
             return ScrubMath.position(
-                millimetres: scrub.millimetres, step: scrub.step, count: PlacementHUD.Layout.allCases.count,
+                millimetres: scrub.millimetres, step: scrub.step, count: PlacementHUD.Layout.standard.count,
                 start: ScrubMath.placementStart)
         case .tabs:
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: nil)
@@ -365,7 +365,7 @@ final class EngineCore: @unchecked Sendable {
 
     private func placementHUD(_ scrub: Scrub, plan: PlacementPlan, lead: Double, phase: ScrubHUD.Phase) -> PlacementHUD {
         PlacementHUD(
-            layouts: PlacementHUD.Layout.allCases, selected: scrub.index, lead: lead, phase: phase,
+            layouts: PlacementHUD.Layout.standard, selected: scrub.index, lead: lead, phase: phase,
             targets: plan.targets, screen: plan.screen, appName: plan.appName, failure: plan.failure)
     }
 

@@ -146,6 +146,8 @@ private struct MiniLayout: View {
             case .leftHalf: (2, half)
             case .fill: (2, inner.width - 4)
             case .rightHalf: (inner.width - 2 - half, half)
+            // The island HUD (wave 6) draws every slot from its target; until then the others show as a full window.
+            default: (2, inner.width - 4)
             }
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: HUDMetrics.miniRadius, style: .continuous)

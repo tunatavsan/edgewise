@@ -556,7 +556,7 @@ import os
     private func placementCommitted(_ commit: ScrubCommit) {
         let plan = commit.placement ?? system.pendingPlacement
             ?? PlacementPlan(targets: [], screen: nil, appName: nil, failure: "No window to place")
-        let layouts = PlacementHUD.Layout.allCases
+        let layouts = PlacementHUD.Layout.standard
         let position = ScrubMath.position(
             millimetres: commit.millimetres, step: commit.step, count: layouts.count, start: ScrubMath.placementStart)
         let failure = plan.failure ?? system.commitScrub(.windowPlacement, item: nil, steps: position.index)
