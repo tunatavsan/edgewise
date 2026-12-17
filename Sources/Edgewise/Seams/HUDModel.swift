@@ -143,6 +143,8 @@ struct ActionToast: Sendable, Equatable {
     var title: String
     /// Shown dimmed with a reason when the action could not be performed.
     var failure: String?
+    /// The top corner whose double tap caused it, so the toast appears there; nil for anything else.
+    var corner: Corner? = nil
 }
 
 enum HUDUpdate: Sendable, Equatable {
