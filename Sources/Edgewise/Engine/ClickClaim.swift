@@ -62,21 +62,3 @@ final class ClickClaim: Sendable {
         }
     }
 }
-
-/// The top-edge scrub's position: which item the finger is on, and how far it leads toward the next.
-enum ScrubMath {
-    /// `count` is the number of items for the app switcher, nil for tabs (steps either way, no ends).
-    static func position(millimetres: Double, step: Double, count: Int?) -> (index: Int, lead: Double) {
-        let raw = millimetres / max(step, 1)
-        var index = Int(raw.rounded())
-        if let count {
-            index = min(max(index, 0), max(count - 1, 0))
-        } else {
-            index = min(max(index, -maxTabSteps), maxTabSteps)
-        }
-        return (index, min(max(raw - Double(index), -1), 1))
-    }
-
-    /// A tab scrub moves at most this many tabs.
-    static let maxTabSteps = 40
-}

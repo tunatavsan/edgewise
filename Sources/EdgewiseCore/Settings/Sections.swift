@@ -45,7 +45,7 @@ public enum TopMode: String, Codable, Sendable, CaseIterable {
 }
 
 public struct TopSettings: Codable, Sendable, Equatable {
-    public var mode: TopMode = .appSwitcher
+    public var mode: TopMode = .windowPlacement
     /// Share of the pad height, from the top edge, the finger must land in (0.18 is about 14 mm, the author's
     /// choice on 2026-12-14; a finger against the top edge has its centre well below it).
     public var band = 0.18

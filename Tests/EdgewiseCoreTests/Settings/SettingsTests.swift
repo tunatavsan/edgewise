@@ -109,7 +109,7 @@ import Testing
         #expect(settings.bottom.zone(atX: 0.5) == .middle)
         #expect(settings.bottom.zone(atX: 0.9) == .right)
         #expect(settings.media.skipSeconds == 10)
-        #expect(settings.top.mode == .appSwitcher)
+        #expect(settings.top.mode == .windowPlacement)
     }
 
     @Test func bindingsRoundTripAndForgetUnknownOrBrokenEntries() throws {
@@ -124,13 +124,26 @@ import Testing
         #expect(read.bindings[.bottomRightTap] == .skipForward)
     }
 
+    @Test func everyTopModeSurvivesStorage() {
+        for mode in TopMode.allCases {
+            var settings = Settings()
+            settings.top.mode = mode
+            #expect(Settings.decode(settings.encoded()).top.mode == mode)
+        }
+    }
+
+    @Test func aSavedAppSwitcherStaysAnAppSwitcher() {
+        let saved = Settings.decode(Data(#"{"top":{"mode":"appSwitcher"}}"#.utf8))
+        #expect(saved.top.mode == .appSwitcher)
+    }
+
     @Test func outOfRangeSectionsAreClamped() {
         let json = #"{"bottom":{"stripHeight":5,"middleWidth":0},"top":{"band":-1,"mode":"warp"},"media":{"skipSeconds":900}}"#
         let settings = Settings.decode(Data(json.utf8))
         #expect(settings.bottom.stripHeight == BottomSettings.stripHeightRange.upperBound)
         #expect(settings.bottom.middleWidth == BottomSettings.middleWidthRange.lowerBound)
         #expect(settings.top.band == TopSettings.bandRange.lowerBound)
-        #expect(settings.top.mode == .appSwitcher)
+        #expect(settings.top.mode == .windowPlacement)
         #expect(settings.media.skipSeconds == 60)
     }
 }
