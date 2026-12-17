@@ -246,7 +246,8 @@ import SwiftUI
             }
             stage.screen = layout
         }
-        panel?.setFrame(screen.frame, display: false)
+        // Only when it differs: setting a full-screen panel's frame, even to the same one, costs a layout pass.
+        if let panel, panel.frame != screen.frame { panel.setFrame(screen.frame, display: false) }
         if linkScreen != screen {
             link?.invalidate()
             link = nil
