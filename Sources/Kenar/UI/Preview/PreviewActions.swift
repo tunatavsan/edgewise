@@ -12,6 +12,7 @@ import KenarCore
     func playHaptic(_ haptic: Haptic) { calls.append("playHaptic(\(haptic))") }
     func perform(_ action: Action) { calls.append("perform(\(action.title))") }
     func previewHUD(_ update: HUDUpdate) { calls.append("previewHUD") }
+    func calibration(_ command: CalibrationCommand) { calls.append("calibration(\(command))") }
     func restart() { calls.append("restart") }
     func openMainWindow() { calls.append("openMainWindow") }
     func quit() { calls.append("quit") }

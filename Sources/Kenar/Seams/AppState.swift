@@ -40,9 +40,58 @@ struct EngineHealth: Sendable, Equatable {
     var problem: String?
 }
 
-/// Calibration as the UI sees it. Filled in with the calibration feature; the UI shows `idle` until then.
+/// Calibration as the UI sees it. Written on the main actor by the calibration controller.
 enum CalibrationPhase: Sendable, Equatable {
     case idle
+    /// A step is running.
+    case running(CalibrationProgress)
+    /// All steps are done and the recording is being analysed (up to a second or two).
+    case analysing
+    /// The numbers, and the proposal if it improves anything.
+    case result(CalibrationResult)
+    /// Calibration could not start or went wrong ("No trackpad found").
+    case failed(String)
+}
+
+/// Where a running calibration is, refreshed at most about 30 times a second.
+struct CalibrationProgress: Sendable, Equatable {
+    var steps: [CalibrationStep]
+    var index: Int
+    /// The current attempt's target in a positive step; nil in a negative step.
+    var target: CalibrationTarget?
+    var targetIndex: Int
+    var targetCount: Int
+    /// The current step's attempts, oldest first (at most the last 12).
+    var attempts: [CalibrationAttempt]
+    /// Seconds a timed step has left; nil for a positive step.
+    var secondsLeft: Double?
+    /// The sentence the typing step shows.
+    var sentence: String?
+
+    var step: CalibrationStep { steps[min(index, steps.count - 1)] }
+}
+
+/// What the calibration page asks for.
+enum CalibrationCommand: Sendable, Equatable {
+    /// Starts from the first step (from `idle`, `result` or `failed`).
+    case start
+    case redoStep
+    case skipStep
+    /// Stops at once and throws everything away.
+    case cancel
+    /// Applies the proposal of a `result` and returns to `idle`.
+    case apply
+    /// Returns from `result` to `idle` without applying.
+    case discard
+}
+
+/// Calibration's hold on the touch stream. The engine calls `feed` on the touch queue for every frame while
+/// `isRunning` is true, and in that time sends no gesture to an action, the HUD or the levels (feedback during
+/// calibration comes from calibration alone). `isRunning` is safe to read from any thread.
+protocol CalibrationRunning: AnyObject, Sendable {
+    var isRunning: Bool { get }
+    func feed(_ frame: Frame)
+    @MainActor func handle(_ command: CalibrationCommand)
 }
 
 /// The latest touches, written about 125 times a second from the touch queue and read by the trackpad drawing once
@@ -74,6 +123,8 @@ final class LiveTouches: Sendable {
     /// Carries out an action as if a gesture had triggered it, with the same HUD and haptic feedback (the menu panel's
     /// media buttons, Try buttons in the window).
     func perform(_ action: Action)
+    /// Calibration: start, redo or skip a step, cancel, apply or discard the result.
+    func calibration(_ command: CalibrationCommand)
     /// Shows a sample HUD so the user can see an appearance setting.
     func previewHUD(_ update: HUDUpdate)
     /// Re-attaches the trackpad and the event taps, as at launch.
