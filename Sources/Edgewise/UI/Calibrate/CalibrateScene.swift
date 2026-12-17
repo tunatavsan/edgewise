@@ -1,0 +1,390 @@
+import EdgewiseCore
+import SwiftUI
+
+/// Calibrate mode: fits the zones to the user's hand. Immersive while it runs: the trackpad grows, the instruction
+/// is the one large line in the app, the target breathes in its hue, every attempt answers at once. The scene follows
+/// `AppState.calibration` through its phases.
+struct CalibrateScene: View {
+    @Bindable var state: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let phase = state.calibration
+        ZStack {
+            content(phase)
+                .id(Kind(phase))
+                .transition(.opacity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StudioBackground(focus: UnitPoint(x: 0.5, y: 0.5)))
+        .animation(Motion.adaptive(.smooth(duration: 0.3), reduceMotion: reduceMotion), value: Kind(phase))
+    }
+
+    @ViewBuilder private func content(_ phase: CalibrationPhase) -> some View {
+        switch phase {
+        case .idle: CalibrateIntro(state: state)
+        case .running(let progress): CalibrateRun(state: state, progress: progress)
+        case .analysing: CalibrateAnalysing()
+        case .result(let result): CalibrateResult(state: state, result: result)
+        case .failed(let message): CalibrateFailed(state: state, message: message)
+        }
+    }
+
+    /// The phase without its payload: what decides which view shows.
+    private enum Kind: Hashable {
+        case idle, running, analysing, result, failed
+
+        init(_ phase: CalibrationPhase) {
+            switch phase {
+            case .idle: self = .idle
+            case .running: self = .running
+            case .analysing: self = .analysing
+            case .result: self = .result
+            case .failed: self = .failed
+            }
+        }
+    }
+}
+
+/// The trackpad width that fits `size` with `reserved` points of other content above and below it.
+@MainActor func fittedPadWidth(in size: CGSize, reserved: CGFloat, surface: Surface, maximum: CGFloat) -> CGFloat {
+    let aspect = CGFloat(surface.widthMillimetres / surface.heightMillimetres)
+    return max(300, min(size.width - 2 * Theme.Space.eight, (size.height - reserved) * aspect, maximum))
+}
+
+// MARK: - Before starting
+
+private struct CalibrateIntro: View {
+    let state: AppState
+
+    var body: some View {
+        let steps = CalibrationStep.plan(for: state.settings)
+        let surface = state.health.trackpad?.surface ?? Theme.Metrics.fallbackSurface
+        GeometryReader { proxy in
+            let width = fittedPadWidth(in: proxy.size, reserved: 380, surface: surface, maximum: 600)
+            VStack(spacing: 0) {
+                Spacer(minLength: Theme.Space.three)
+                VStack(spacing: Theme.Space.one) {
+                    Text("Fit Edgewise to your hand")
+                        .font(Theme.Typeface.display)
+                    Text(
+                        "About \(CalibrationWords.minutes(steps)) minutes. Edgewise asks for each gesture a few times, then watches you use the pointer and type. It suggests new settings only if they do better, and changes nothing until you apply them."
+                    )
+                    .font(Theme.Typeface.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 520)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Theme.Space.three).frame(maxHeight: Theme.Space.four)
+                PadView(live: state.live, settings: state.settings, surface: surface, width: width)
+                Spacer(minLength: Theme.Space.three).frame(maxHeight: Theme.Space.four)
+                StepPlan(steps: steps, settings: state.settings)
+                Spacer(minLength: Theme.Space.three).frame(maxHeight: Theme.Space.four)
+                VStack(spacing: Theme.Space.one) {
+                    Button {
+                        state.actions?.calibration(.start)
+                    } label: {
+                        Text("Start Calibration").font(Theme.Typeface.bodyStrong).padding(.horizontal, Theme.Space.two)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(state.health.trackpad == nil)
+                    Text(lastCalibrated)
+                        .font(Theme.Typeface.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: Theme.Space.three)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    private var lastCalibrated: String {
+        if state.health.trackpad == nil { return "Connect a trackpad to calibrate." }
+        guard let date = state.settings.calibratedAt else { return "Never calibrated: the zones use their defaults." }
+        return "Last calibrated \(Format.ago(date)). Gestures pause while you calibrate."
+    }
+}
+
+/// The steps ahead, as a row of glyphs with their names and lengths.
+private struct StepPlan: View {
+    let steps: [CalibrationStep]
+    let settings: EdgewiseSettings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.one) {
+            ForEach(steps, id: \.self) { step in
+                let tint = CalibrationWords.category(step, settings: settings).tint
+                VStack(spacing: 6) {
+                    Image(systemName: CalibrationWords.symbol(step, settings: settings))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(tint)
+                        .frame(height: 20)
+                    Text(step.title)
+                        .font(Theme.Typeface.tile)
+                        .lineLimit(1)
+                    Text(CalibrationWords.amount(step, settings: settings) ?? "")
+                        .font(Theme.Typeface.readoutSmall)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 88)
+                .padding(.vertical, Theme.Space.oneAndHalf)
+                .well(in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+// MARK: - Running
+
+private struct CalibrateRun: View {
+    let state: AppState
+    let progress: CalibrationProgress
+
+    var body: some View {
+        let surface = state.health.trackpad?.surface ?? Theme.Metrics.fallbackSurface
+        let step = progress.step
+        let typing = step == .typing
+        GeometryReader { proxy in
+            let width = fittedPadWidth(
+                in: proxy.size, reserved: typing ? 420 : 310, surface: surface, maximum: typing ? 520 : 760)
+            VStack(spacing: 0) {
+                StepTrack(progress: progress, settings: state.settings)
+                    .frame(maxWidth: 760)
+                    .padding(.top, Theme.Space.three)
+                    .padding(.horizontal, Theme.Space.four)
+                Spacer(minLength: Theme.Space.two)
+                VStack(spacing: Theme.Space.one) {
+                    Text(CalibrationWords.instruction(step, target: progress.target))
+                        .font(Theme.Typeface.instruction)
+                        .multilineTextAlignment(.center)
+                    Text(CalibrationWords.hint(step, target: progress.target, settings: state.settings))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 560)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, Theme.Space.four)
+                .id(progress.target.map { "\($0)" } ?? step.rawValue)
+                .transition(.opacity)
+                if typing, let sentence = progress.sentence {
+                    TypingField(sentence: sentence)
+                        .frame(maxWidth: 620)
+                        .padding(.top, Theme.Space.three)
+                        .padding(.horizontal, Theme.Space.four)
+                }
+                Spacer(minLength: Theme.Space.two).frame(maxHeight: Theme.Space.four)
+                PadView(
+                    live: state.live, settings: state.settings, surface: surface, width: width,
+                    target: progress.target.map(CalibrationWords.zone), showsMarks: false)
+                Spacer(minLength: Theme.Space.two).frame(maxHeight: Theme.Space.three)
+                AttemptStrip(progress: progress)
+                    .frame(width: max(width, 440))
+                Spacer(minLength: Theme.Space.two)
+                controls
+                    .padding(.bottom, Theme.Space.three)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .onExitCommand { state.actions?.calibration(.cancel) }
+    }
+
+    private var controls: some View {
+        HStack(spacing: Theme.Space.one) {
+            Button("Redo Step") { state.actions?.calibration(.redoStep) }
+            Button("Skip Step") { state.actions?.calibration(.skipStep) }
+            Spacer().frame(width: Theme.Space.three)
+            Button("Cancel") { state.actions?.calibration(.cancel) }
+                .keyboardShortcut(.cancelAction)
+        }
+        .controlSize(.regular)
+    }
+}
+
+/// Every step as a short bar: done ones full, the current one filling as its attempts come in, the rest empty.
+private struct StepTrack: View {
+    let progress: CalibrationProgress
+    let settings: EdgewiseSettings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.one) {
+            ForEach(Array(progress.steps.enumerated()), id: \.offset) { index, step in
+                let current = index == progress.index
+                let category = CalibrationWords.category(step, settings: settings)
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { proxy in
+                        Capsule().fill(Ground.track)
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(current && category != .none ? category.tint : Color.primary.opacity(0.6))
+                                    .frame(width: proxy.size.width * fill(index))
+                            }
+                    }
+                    .frame(height: 4)
+                    Text(step.title)
+                        .font(current ? Theme.Typeface.captionStrong : Theme.Typeface.caption)
+                        .foregroundStyle(current ? .primary : .secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(step.title), \(index < progress.index ? "done" : current ? "now" : "to come")")
+            }
+        }
+        .animation(Motion.level, value: progress.targetIndex)
+    }
+
+    private func fill(_ index: Int) -> CGFloat {
+        if index < progress.index { return 1 }
+        guard index == progress.index else { return 0 }
+        if let left = progress.secondsLeft, let duration = progress.step.duration, duration > 0 {
+            return CGFloat(max(0, min(1, 1 - left / duration)))
+        }
+        guard progress.targetCount > 0 else { return 0 }
+        return CGFloat(progress.targetIndex) / CGFloat(progress.targetCount)
+    }
+}
+
+/// The current step's attempts as chips, the newest explained in words, and the count or the time left.
+private struct AttemptStrip: View {
+    let progress: CalibrationProgress
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Space.two) {
+            HStack(spacing: 6) {
+                ForEach(Array(progress.attempts.enumerated()), id: \.offset) { _, attempt in
+                    let look = CalibrationWords.chip(attempt.outcome)
+                    Image(systemName: look.symbol)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(look.tint))
+                        .help(look.detail.map { "\(look.label): \($0)" } ?? look.label)
+                        .accessibilityLabel(look.detail.map { "\(look.label): \($0)" } ?? look.label)
+                }
+                if progress.attempts.isEmpty {
+                    Text(progress.step.isPositive ? "Each try shows here as you make it." : "No mistakes so far.")
+                        .font(Theme.Typeface.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            if let last = progress.attempts.last {
+                let look = CalibrationWords.chip(last.outcome)
+                HStack(spacing: 4) {
+                    Text(look.label).fontWeight(.semibold).foregroundStyle(look.tint)
+                    if let detail = look.detail { Text(detail).foregroundStyle(.secondary) }
+                }
+                .font(Theme.Typeface.caption)
+                .lineLimit(1)
+            }
+            Spacer(minLength: Theme.Space.one)
+            counter
+        }
+    }
+
+    @ViewBuilder private var counter: some View {
+        if let left = progress.secondsLeft {
+            HStack(spacing: Theme.Space.one) {
+                CountdownRing(fraction: progress.step.duration.map { left / $0 } ?? 0)
+                Text("\(Int(left.rounded(.up))) s left")
+                    .font(Theme.Typeface.readout)
+                    .contentTransition(.numericText(countsDown: true))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(Int(left.rounded(.up))) seconds left")
+        } else if progress.targetCount > 0 {
+            Text(
+                "\(CalibrationWords.noun(progress.step)) \(min(progress.targetIndex + 1, progress.targetCount)) of \(progress.targetCount)"
+            )
+            .font(Theme.Typeface.readout)
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct CountdownRing: View {
+    let fraction: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Ground.track, lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, fraction)))
+                .stroke(Color.primary.opacity(0.75), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 20, height: 20)
+        .animation(.linear(duration: 0.2), value: fraction)
+    }
+}
+
+/// The sentence to type and a field to type it into. The part typed correctly so far turns solid.
+private struct TypingField: View {
+    let sentence: String
+    @State private var typed = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let matched = zip(typed, sentence).prefix { $0 == $1 }.count
+        VStack(alignment: .leading, spacing: Theme.Space.oneAndHalf) {
+            Text("\(Text(String(sentence.prefix(matched))).foregroundStyle(.primary))\(Text(String(sentence.dropFirst(matched))).foregroundStyle(.tertiary))")
+                .font(.system(size: 19, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Type here", text: $typed)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .focused($focused)
+                .padding(.horizontal, Theme.Space.oneAndHalf)
+                .padding(.vertical, Theme.Space.one)
+                .well(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+        }
+        .padding(Theme.Space.two)
+        .well(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .onAppear { focused = true }
+    }
+}
+
+// MARK: - Analysing, failed
+
+private struct CalibrateAnalysing: View {
+    var body: some View {
+        VStack(spacing: Theme.Space.two) {
+            ProgressView().controlSize(.large)
+            Text("Weighing your touches").font(Theme.Typeface.display)
+            Text("Edgewise replays everything you did under the current, the suggested and the default settings.")
+                .font(Theme.Typeface.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 440)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct CalibrateFailed: View {
+    let state: AppState
+    let message: String
+
+    var body: some View {
+        VStack(spacing: Theme.Space.two) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(Signal.caution)
+            Text(message).font(Theme.Typeface.display)
+            Text("Nothing was changed. Calibration needs a trackpad that Edgewise can read.")
+                .font(Theme.Typeface.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Try Again") { state.actions?.calibration(.start) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(state.health.trackpad == nil)
+                .padding(.top, Theme.Space.one)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

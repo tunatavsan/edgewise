@@ -4,79 +4,151 @@ import EdgewiseCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Chooses what a trigger does: one of `Action.library`, or an app, a shortcut or a key combination.
-struct ActionPicker: View {
+/// Every action a trigger can do, as large tiles grouped by kind. Choosing one sets it and closes the grid.
+struct ActionGrid: View {
     let state: AppState
     let trigger: Trigger
+    let title: String
+    let close: () -> Void
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: Theme.Space.one), count: 3)
+
+    var body: some View {
+        let current = state.settings.bindings[trigger]
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Theme.Space.one) {
+                Button(action: close) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                        Text("Back")
+                    }
+                    .font(Theme.Typeface.label)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Back")
+                Spacer()
+                Text("Action for \(title.lowercased(with: nil))")
+                    .font(Theme.Typeface.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, Theme.Space.two)
+            .padding(.bottom, Theme.Space.oneAndHalf)
+            Divider().opacity(0.6).padding(.horizontal, Theme.Space.two)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.two) {
+                    ForEach(ActionGroup.allCases) { group in
+                        VStack(alignment: .leading, spacing: Theme.Space.one) {
+                            GroupLabel(group.title)
+                            LazyVGrid(columns: columns, spacing: Theme.Space.one) {
+                                ForEach(group.entries, id: \.self) { entry in
+                                    EntryTile(state: state, entry: entry, current: current) { choose($0) }
+                                }
+                            }
+                        }
+                    }
+                    nothing(current: current)
+                }
+                .padding(.horizontal, Theme.Space.two)
+                .padding(.top, Theme.Space.two)
+                .padding(.bottom, Theme.Space.two)
+            }
+        }
+    }
+
+    private func nothing(current: Action) -> some View {
+        let selected = current == .none
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
+        return Button {
+            choose(.none)
+        } label: {
+            HStack(spacing: Theme.Space.one) {
+                Image(systemName: "circle.slash").foregroundStyle(.secondary)
+                Text("Do nothing").font(Theme.Typeface.label)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, Theme.Space.oneAndHalf)
+            .frame(height: 36)
+            .well(in: shape)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func choose(_ action: Action) {
+        state.settings.bindings[trigger] = action
+        close()
+    }
+}
+
+/// One tile of the grid. Tiles for an app, a shortcut or keys ask for their value first.
+private struct EntryTile: View {
+    let state: AppState
+    let entry: ActionGroup.Entry
+    let current: Action
+    let choose: (Action) -> Void
     @State private var choosingShortcut = false
     @State private var recordingKeys = false
 
     var body: some View {
-        let current = state.settings.bindings[trigger]
         let skip = state.settings.media.skipSeconds
-        Menu {
-            Section("Media") {
-                ForEach([Action.playPause, .previousTrack, .nextTrack, .skipBackward, .skipForward], id: \.self) {
-                    item($0, current: current, skip: skip)
+        switch entry {
+        case .action(let action):
+            ChoiceTile(
+                symbol: ActionStyle.symbol(action, skipSeconds: skip),
+                title: ActionStyle.shortTitle(action, skipSeconds: skip), tint: ActionStyle.category(action).tint,
+                selected: current == action
+            ) { choose(action) }
+        case .chooseApp:
+            let chosen = Self.app(in: current)
+            ChoiceTile(
+                symbol: "app.dashed", title: chosen.map { ActionStyle.shortTitle($0, skipSeconds: skip) } ?? "Open app…",
+                tint: ActionCategory.system.tint, selected: chosen != nil, appIcon: chosen.flatMap(ActionStyle.appIcon)
+            ) { chooseApp() }
+        case .chooseShortcut:
+            let name = Self.shortcut(in: current)
+            ChoiceTile(
+                symbol: "square.2.layers.3d", title: name ?? "Shortcut…", tint: ActionCategory.system.tint,
+                selected: name != nil
+            ) { choosingShortcut = true }
+            .popover(isPresented: $choosingShortcut, arrowEdge: .leading) {
+                ShortcutChooser(current: name ?? "") { chosen in
+                    choosingShortcut = false
+                    choose(.runShortcut(name: chosen))
                 }
             }
-            Section("Sound") { item(.muteToggle, current: current, skip: skip) }
-            Section("System") {
-                ForEach(
-                    [Action.missionControl, .appExpose, .showDesktop, .launchpad, .lockScreen, .screenshot], id: \.self
-                ) {
-                    item($0, current: current, skip: skip)
+        case .recordKeys:
+            let combo = Self.keys(in: current)
+            ChoiceTile(
+                symbol: "command", title: combo.map { "Press \($0.display)" } ?? "Press keys…",
+                tint: ActionCategory.system.tint, selected: combo != nil
+            ) { recordingKeys = true }
+            .popover(isPresented: $recordingKeys, arrowEdge: .leading) {
+                KeyRecorder { combo in
+                    recordingKeys = false
+                    if let combo { choose(.keyboardShortcut(combo)) }
                 }
             }
-            Section {
-                Button("Open App…", systemImage: "app") { chooseApp() }
-                Button("Run Shortcut…", systemImage: "square.2.layers.3d") { choosingShortcut = true }
-                Button("Press Keys…", systemImage: "command") { recordingKeys = true }
-            }
-            Section { item(.none, current: current, skip: skip) }
-        } label: {
-            HStack(spacing: Design.Space.s) {
-                if let icon = ActionStyle.appIcon(current) {
-                    Image(nsImage: icon).resizable().frame(width: 16, height: 16)
-                } else {
-                    Image(systemName: ActionStyle.symbol(current, skipSeconds: skip))
-                        .foregroundStyle(ActionStyle.category(current).tint)
-                }
-                Text(ActionStyle.title(current, skipSeconds: skip)).lineLimit(1)
-            }
-        }
-        .menuIndicator(.visible)
-        .fixedSize()
-        .popover(isPresented: $choosingShortcut, arrowEdge: .bottom) {
-            ShortcutChooser(current: currentShortcut(current)) { name in
-                set(.runShortcut(name: name))
-                choosingShortcut = false
-            }
-        }
-        .popover(isPresented: $recordingKeys, arrowEdge: .bottom) {
-            KeyRecorder { combo in
-                if let combo { set(.keyboardShortcut(combo)) }
-                recordingKeys = false
-            }
-        }
-        .accessibilityLabel("\(trigger.title) action")
-    }
-
-    private func item(_ action: Action, current: Action, skip: Double) -> some View {
-        Toggle(
-            isOn: Binding(get: { current == action }, set: { if $0 { set(action) } })
-        ) {
-            Label(ActionStyle.title(action, skipSeconds: skip), systemImage: ActionStyle.symbol(action, skipSeconds: skip))
         }
     }
 
-    private func set(_ action: Action) {
-        state.settings.bindings[trigger] = action
+    private static func app(in action: Action) -> Action? {
+        if case .openApp = action { return action }
+        return nil
     }
 
-    private func currentShortcut(_ action: Action) -> String {
+    private static func shortcut(in action: Action) -> String? {
         if case .runShortcut(let name) = action { return name }
-        return ""
+        return nil
+    }
+
+    private static func keys(in action: Action) -> KeyCombo? {
+        if case .keyboardShortcut(let combo) = action { return combo }
+        return nil
     }
 
     private func chooseApp() {
@@ -89,7 +161,7 @@ struct ActionPicker: View {
         panel.message = "Choose the app this gesture opens."
         panel.begin { response in
             guard response == .OK, let url = panel.url, let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
-            MainActor.assumeIsolated { set(.openApp(bundleID: bundleID)) }
+            MainActor.assumeIsolated { choose(.openApp(bundleID: bundleID)) }
         }
     }
 }
@@ -107,8 +179,8 @@ private struct ShortcutChooser: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Design.Space.m) {
-            Text("Run a shortcut").font(Design.Typeface.groupTitle)
+        VStack(alignment: .leading, spacing: Theme.Space.oneAndHalf) {
+            Text("Run a shortcut").font(Theme.Typeface.bodyStrong)
             TextField("Shortcut name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(submit)
@@ -117,12 +189,12 @@ private struct ShortcutChooser: View {
                     .buttonStyle(.plain)
             }
             .listStyle(.bordered)
-            .frame(height: 150)
+            .frame(height: 160)
             .overlay {
                 if loading {
                     ProgressView().controlSize(.small)
                 } else if available.isEmpty {
-                    Text("No shortcuts found").font(Design.Typeface.caption).foregroundStyle(.secondary)
+                    Text("No shortcuts found").font(Theme.Typeface.caption).foregroundStyle(.secondary)
                 }
             }
             HStack {
@@ -132,7 +204,7 @@ private struct ShortcutChooser: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(Design.Space.l)
+        .padding(Theme.Space.two)
         .frame(width: 300)
         .task {
             available = await ShortcutsList.load()
@@ -180,16 +252,16 @@ private struct KeyRecorder: View {
     @State private var preview = ""
 
     var body: some View {
-        VStack(spacing: Design.Space.m) {
-            Text("Press the keys").font(Design.Typeface.groupTitle)
+        VStack(spacing: Theme.Space.oneAndHalf) {
+            Text("Press the keys").font(Theme.Typeface.bodyStrong)
             Text(preview.isEmpty ? "⌃ ⌥ ⇧ ⌘ + key" : preview)
                 .font(.system(size: 22, weight: .medium, design: .rounded))
                 .foregroundStyle(preview.isEmpty ? .tertiary : .primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .groupSurface(radius: Design.Radius.control)
-            Text("Escape cancels.").font(Design.Typeface.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .well(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            Text("Escape cancels.").font(Theme.Typeface.caption).foregroundStyle(.secondary)
         }
-        .padding(Design.Space.l)
+        .padding(Theme.Space.two)
         .frame(width: 240)
         .onAppear(perform: start)
         .onDisappear(perform: stop)

@@ -1,76 +1,212 @@
 import AppKit
+import Observation
 import SwiftUI
 
-/// Edgewise's main window. While it is open Edgewise is a regular app (Dock icon, menu bar, ⌘-Tab); closed, it goes back to
-/// living in the menu bar only. The window is built when opened and let go when closed, so a menu bar app that is
-/// mostly in the background does not keep a window's views and display link around.
-@MainActor final class MainWindowController: NSObject, NSWindowDelegate {
+/// Edgewise's one window. A standard titled window with a unified toolbar and full-size content: the system draws
+/// the traffic lights where they belong and the toolbar's Liquid Glass; Edgewise only fills the toolbar with its mode
+/// control (centred) and its on/off switch (trailing).
+///
+/// While the window is open Edgewise is a regular app (Dock icon, menu bar, ⌘-Tab); closed, it keeps running in the
+/// background as an accessory. The window is built when opened and let go when closed, so the views and the display
+/// link of the live trackpad do not linger.
+@MainActor final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private let state: AppState
-    let navigator = Navigator()
+    private let navigator: Navigator
     private var window: NSWindow?
+    private var modeControl: NSSegmentedControl?
+    private var powerSwitch: NSSwitch?
+    private var observing = false
 
-    init(state: AppState) {
+    init(state: AppState, navigator: Navigator) {
         self.state = state
+        self.navigator = navigator
     }
 
     var isOpen: Bool { window?.isVisible == true }
 
-    func show(page: MainPage? = nil) {
-        if let page { navigator.page = page }
+    func show() {
         let window = self.window ?? makeWindow()
         self.window = window
-        MainMenu.installIfNeeded(state: state, controller: self)
+        MainMenu.installIfNeeded(state: state, navigator: navigator, controller: self)
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        syncToolbar()
+        observe()
     }
 
     func close() {
         window?.performClose(nil)
     }
 
+    // MARK: Window
+
+    private static let frameName = "EdgewiseWindow"
+
     private func makeWindow() -> NSWindow {
         let content = NSHostingController(rootView: MainView(state: state, navigator: navigator))
-        content.sceneBridgingOptions = [.toolbars, .title]
-        let window = NSWindow(contentViewController: content)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        // The toolbar and the title are AppKit's; the content never resizes the window.
+        content.sceneBridgingOptions = []
+        content.sizingOptions = []
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: Theme.Metrics.window),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
+            defer: false)
+        window.contentViewController = content
         window.title = "Edgewise"
         window.titleVisibility = .hidden
-        window.toolbar = NSToolbar(identifier: "EdgewiseMainWindow")
         window.toolbarStyle = .unified
+        window.toolbar = makeToolbar()
         window.isReleasedWhenClosed = false
-        window.contentMinSize = Design.Metrics.mainWindowMinimum
-        window.setContentSize(Design.Metrics.mainWindow)
+        window.tabbingMode = .disallowed
+        window.contentMinSize = Theme.Metrics.windowMinimum
+        window.setContentSize(Theme.Metrics.window)
         window.delegate = self
         if !window.setFrameUsingName(Self.frameName) { window.center() }
         window.setFrameAutosaveName(Self.frameName)
         return window
     }
 
-    private static let frameName = "EdgewiseMainWindow.v2"
-
     func windowWillClose(_ notification: Notification) {
+        // A calibration in progress cannot run without its window.
+        if MainView.isCalibrating(state.calibration) { state.actions?.calibration(.cancel) }
+        navigator.selection = nil
+        navigator.draft = nil
         NSApp.setActivationPolicy(.accessory)
         // Let go after AppKit has finished closing it.
-        Task { @MainActor [weak self] in self?.window = nil }
+        Task { @MainActor [weak self] in
+            self?.window = nil
+            self?.modeControl = nil
+            self?.powerSwitch = nil
+        }
+    }
+
+    // MARK: Toolbar
+
+    private func makeToolbar() -> NSToolbar {
+        let toolbar = NSToolbar(identifier: "EdgewiseMainToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.centeredItemIdentifiers = [.mode]
+        return toolbar
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, .mode, .flexibleSpace, .power]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, .mode, .power]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch identifier {
+        case .mode:
+            let control = NSSegmentedControl(
+                labels: WindowMode.allCases.map(\.title), trackingMode: .selectOne, target: self,
+                action: #selector(modeChosen(_:)))
+            control.segmentStyle = .automatic
+            control.setAccessibilityLabel("Mode")
+            for (index, mode) in WindowMode.allCases.enumerated() {
+                control.setToolTip("\(mode.title) (⌘\(mode.key))", forSegment: index)
+            }
+            modeControl = control
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = control
+            item.label = "Mode"
+            item.visibilityPriority = .high
+            return item
+        case .power:
+            let toggle = NSSwitch()
+            toggle.target = self
+            toggle.action = #selector(powerChanged(_:))
+            toggle.toolTip = "Turn Edgewise on or off"
+            toggle.setAccessibilityLabel("Edgewise on")
+            powerSwitch = toggle
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = toggle
+            item.label = "On"
+            item.visibilityPriority = .high
+            return item
+        default:
+            return nil
+        }
+    }
+
+    @objc private func modeChosen(_ sender: NSSegmentedControl) {
+        let modes = WindowMode.allCases
+        guard modes.indices.contains(sender.selectedSegment) else { return }
+        navigator.mode = modes[sender.selectedSegment]
+    }
+
+    @objc private func powerChanged(_ sender: NSSwitch) {
+        state.settings.enabled = sender.state == .on
+    }
+
+    /// Puts the toolbar in step with the state: the mode, on or off, and modes locked while calibration runs.
+    private func syncToolbar() {
+        let calibrating = MainView.isCalibrating(state.calibration)
+        if let modeControl {
+            modeControl.selectedSegment = WindowMode.allCases.firstIndex(of: navigator.mode) ?? 0
+            for (index, mode) in WindowMode.allCases.enumerated() {
+                modeControl.setEnabled(!calibrating || mode == .calibrate, forSegment: index)
+            }
+        }
+        if let powerSwitch {
+            powerSwitch.state = state.settings.enabled ? .on : .off
+            powerSwitch.isEnabled = !calibrating
+        }
+    }
+
+    /// Follows the observed state for as long as the window is open.
+    private func observe() {
+        guard !observing else { return }
+        observing = true
+        track()
+    }
+
+    private func track() {
+        guard window != nil else {
+            observing = false
+            return
+        }
+        withObservationTracking {
+            _ = navigator.mode
+            _ = state.settings.enabled
+            _ = state.calibration
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.syncToolbar()
+                self?.track()
+            }
+        }
     }
 }
 
-/// The menus a regular app needs while the window is open: ⌘Q, ⌘W, ⌘, and the edit commands for text fields.
+extension NSToolbarItem.Identifier {
+    static let mode = NSToolbarItem.Identifier("edgewise.mode")
+    static let power = NSToolbarItem.Identifier("edgewise.power")
+}
+
+/// The menus a regular app needs while the window is open: About, Settings (⌘,), Quit (⌘Q), the edit commands for
+/// text fields, the modes (⌘1-3) and the window commands.
 @MainActor enum MainMenu {
     private static var target: MenuTarget?
 
-    static func installIfNeeded(state: AppState, controller: MainWindowController) {
+    static func installIfNeeded(state: AppState, navigator: Navigator, controller: MainWindowController) {
         guard NSApp.mainMenu?.items.isEmpty ?? true else { return }
-        let target = MenuTarget(state: state, controller: controller)
+        let target = MenuTarget(state: state, navigator: navigator, controller: controller)
         self.target = target
         let menu = NSMenu()
 
         let app = NSMenu(title: "Edgewise")
-        app.addItem(withTitle: "About Edgewise", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About Edgewise", action: #selector(MenuTarget.showAbout), keyEquivalent: "").target = target
         app.addItem(.separator())
-        let settings = app.addItem(withTitle: "Settings…", action: #selector(MenuTarget.showGeneral), keyEquivalent: ",")
-        settings.target = target
+        app.addItem(withTitle: "Settings…", action: #selector(MenuTarget.showSettings), keyEquivalent: ",").target = target
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Edgewise", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let others = app.addItem(
@@ -78,8 +214,7 @@ import SwiftUI
         others.keyEquivalentModifierMask = [.command, .option]
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        let quit = app.addItem(withTitle: "Quit Edgewise", action: #selector(MenuTarget.quit), keyEquivalent: "q")
-        quit.target = target
+        app.addItem(withTitle: "Quit Edgewise", action: #selector(MenuTarget.quit), keyEquivalent: "q").target = target
         menu.addItem(submenu: app, title: "Edgewise")
 
         let edit = NSMenu(title: "Edit")
@@ -93,6 +228,14 @@ import SwiftUI
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         menu.addItem(submenu: edit, title: "Edit")
 
+        let view = NSMenu(title: "View")
+        for mode in WindowMode.allCases {
+            let item = view.addItem(withTitle: mode.title, action: #selector(MenuTarget.showMode(_:)), keyEquivalent: mode.key)
+            item.target = target
+            item.representedObject = mode.rawValue
+        }
+        menu.addItem(submenu: view, title: "View")
+
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
@@ -104,17 +247,44 @@ import SwiftUI
         NSApp.mainMenu = menu
     }
 
-    @MainActor private final class MenuTarget: NSObject {
+    @MainActor private final class MenuTarget: NSObject, NSMenuItemValidation {
         let state: AppState
+        let navigator: Navigator
         weak var controller: MainWindowController?
 
-        init(state: AppState, controller: MainWindowController) {
+        init(state: AppState, navigator: Navigator, controller: MainWindowController) {
             self.state = state
+            self.navigator = navigator
             self.controller = controller
         }
 
-        @objc func showGeneral() { controller?.show(page: .general) }
+        @objc func showAbout() { open(.settings, section: .about) }
+        @objc func showSettings() { open(.settings, section: .general) }
         @objc func quit() { state.actions?.quit() }
+
+        @objc func showMode(_ sender: NSMenuItem) {
+            guard let raw = sender.representedObject as? String, let mode = WindowMode(rawValue: raw) else { return }
+            open(mode, section: nil)
+        }
+
+        private func open(_ mode: WindowMode, section: SettingsSection?) {
+            guard !MainView.isCalibrating(state.calibration) else {
+                controller?.show()
+                return
+            }
+            navigator.show(mode, section: section)
+            controller?.show()
+        }
+
+        func validateMenuItem(_ item: NSMenuItem) -> Bool {
+            // Modes stay put while a calibration runs.
+            if item.action == #selector(showMode(_:)) || item.action == #selector(showSettings)
+                || item.action == #selector(showAbout)
+            {
+                return !MainView.isCalibrating(state.calibration)
+            }
+            return true
+        }
     }
 }
 

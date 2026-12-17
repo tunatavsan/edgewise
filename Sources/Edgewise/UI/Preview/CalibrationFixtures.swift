@@ -1,7 +1,7 @@
-import Foundation
 import EdgewiseCore
+import Foundation
 
-/// Invented calibration states for snapshots: one per phase the calibration page shows. No data from this Mac.
+/// Invented calibration states for snapshots: one per phase Calibrate shows. No data from this Mac.
 extension UIFixtures {
     struct CalibrationFixture {
         let name: String
@@ -11,7 +11,7 @@ extension UIFixtures {
     }
 
     static func calibrationFixtures(actions: PreviewActions) -> [CalibrationFixture] {
-        let steps = CalibrationStep.allCases
+        let steps = CalibrationStep.plan(for: EdgewiseSettings())
         func progress(
             _ step: CalibrationStep, target: CalibrationTarget? = nil, targetIndex: Int = 0, targetCount: Int = 0,
             attempts: [CalibrationAttempt.Outcome] = [], secondsLeft: Double? = nil
@@ -25,9 +25,10 @@ extension UIFixtures {
                     targetCount: targetCount, attempts: made, secondsLeft: secondsLeft,
                     sentence: step == .typing ? CalibrationController.sentence : nil))
         }
-        func fixture(_ name: String, _ phase: CalibrationPhase, touches: [LiveTouches.Snapshot] = [],
-                     calibratedAt: Date? = nil, trackpad: Bool = true) -> CalibrationFixture
-        {
+        func fixture(
+            _ name: String, _ phase: CalibrationPhase, touches: [LiveTouches.Snapshot] = [], calibratedAt: Date? = nil,
+            trackpad: Bool = true
+        ) -> CalibrationFixture {
             CalibrationFixture(
                 name: name,
                 state: calibrationState(
@@ -36,22 +37,27 @@ extension UIFixtures {
         }
 
         return [
-            fixture("idle-calibrated", .idle, calibratedAt: Date().addingTimeInterval(-3 * 86_400)),
+            fixture("idle", .idle, calibratedAt: Date().addingTimeInterval(-3 * 86_400)),
             fixture(
-                "running-taps",
+                "edge", progress(.rightEdge, target: .edgeSlide(.right), targetIndex: 2, targetCount: 6,
+                    attempts: [.hit, .hit]),
+                touches: slide(.right)),
+            fixture(
+                "taps",
                 progress(
                     .bottomTaps, target: .bottomTap(.middle), targetIndex: 4, targetCount: 9,
                     attempts: [.hit, .missed(reason: "Too slow for a tap"), .hit, .falseTrigger("Flick right"), .hit]),
-                touches: tap(at: CGPoint(x: 0.52, y: 0.075))),
+                touches: rest(at: CGPoint(x: 0.52, y: 0.07))),
             fixture(
-                "running-edge", progress(.leftEdge, target: .edgeSlide(.left), targetIndex: 0, targetCount: 6)),
+                "flicks",
+                progress(.bottomFlicks, target: .bottomFlick(.right), targetIndex: 1, targetCount: 6, attempts: [.hit]),
+                touches: flick()),
             fixture(
-                "running-pointer",
-                progress(.pointer, attempts: [.falseTrigger("Volume slide")], secondsLeft: 12.4),
+                "pointer", progress(.pointer, attempts: [.falseTrigger("Volume slide")], secondsLeft: 12.4),
                 touches: scroll()),
-            fixture("running-typing", progress(.typing, secondsLeft: 18.2), touches: palms()),
+            fixture("typing", progress(.typing, secondsLeft: 18.2), touches: palms()),
             fixture("analysing", .analysing),
-            fixture("result-better", .result(betterResult())),
+            fixture("result", .result(betterResult())),
             fixture("result-same", .result(sameResult())),
             fixture("failed", .failed("No trackpad found"), trackpad: false),
         ]
@@ -61,8 +67,8 @@ extension UIFixtures {
         _ phase: CalibrationPhase, calibratedAt: Date?, touches: [LiveTouches.Snapshot], trackpad: Bool,
         actions: PreviewActions
     ) -> AppState {
-        // Its own defaults that keep nothing: the stamp below must not reach the fixtures' shared suite.
-        let state = AppState(defaults: ScratchDefaults(suiteName: "\(defaultsSuite).calibration") ?? ScratchDefaults())
+        let state = AppState(
+            defaults: ScratchDefaults(suiteName: "com.tavsan.edgewise.ui-fixture.calibration") ?? ScratchDefaults())
         state.settings.calibratedAt = calibratedAt
         state.actions = actions
         state.health = EngineHealth(
@@ -71,37 +77,7 @@ extension UIFixtures {
                 : nil,
             touchesAvailable: true, accessibility: true, mediaReader: true)
         state.calibration = phase
-        if let last = touches.last { state.live.write(last) }
         return state
-    }
-
-    // MARK: Touches
-
-    /// A finger landing on the bottom strip, claimed by the tap.
-    private static func tap(at point: CGPoint) -> [LiveTouches.Snapshot] {
-        (0..<6).map { frame in
-            let contact = Contact(id: 4, x: point.x, y: point.y + Double(frame) * 0.001, size: 0.7, fingerID: 2)
-            return LiveTouches.Snapshot(contacts: [contact], claimedID: 4, time: 2000 + Double(frame) * 8)
-        }
-    }
-
-    /// Two fingers scrolling down the middle of the pad.
-    private static func scroll() -> [LiveTouches.Snapshot] {
-        (0..<15).map { frame in
-            let t = Double(frame) / 14
-            let left = Contact(id: 6, x: 0.44, y: 0.62 - 0.12 * t, size: 0.78, fingerID: 2)
-            let right = Contact(id: 7, x: 0.56, y: 0.64 - 0.12 * t, size: 0.8, fingerID: 3)
-            return LiveTouches.Snapshot(contacts: [left, right], time: 3000 + Double(frame) * 8)
-        }
-    }
-
-    /// Two palms resting at the bottom corners while typing.
-    private static func palms() -> [LiveTouches.Snapshot] {
-        (0..<4).map { frame in
-            let left = Contact(id: 8, x: 0.1, y: 0.09, size: 1.7, fingerID: 7, elongation: 1.9)
-            let right = Contact(id: 9, x: 0.9, y: 0.11, size: 1.6, fingerID: 7, elongation: 1.8)
-            return LiveTouches.Snapshot(contacts: [left, right], time: 4000 + Double(frame) * 8)
-        }
     }
 
     // MARK: Results
