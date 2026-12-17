@@ -133,3 +133,60 @@ import Testing
         #expect(settings.media.skipSeconds == 60)
     }
 }
+
+@Suite struct ThresholdStorageTests {
+    @Test func everyThresholdFieldSurvivesStorage() throws {
+        var t = GestureThresholds()
+        t.band = 0.12
+        t.activationMillimetres = 2
+        t.activationWindowMilliseconds = 700
+        t.maxDriftMillimetres = 2.5
+        t.maxContactSize = 1.3
+        t.keyQuietMilliseconds = 900
+        t.earlyCancelMilliseconds = 160
+        t.edgeTypingBand = 0.02
+        t.edgeTypingMilliseconds = 1300
+        t.peekQuietMilliseconds = 2100
+        t.peekMaxSize = 1.1
+        t.peekMaxDriftMillimetres = 1.2
+        t.restingLeadMilliseconds = 350
+        t.restingMoveMillimetres = 1.1
+        t.palmGrowthSize = 1.4
+        t.palmGrowthMilliseconds = 260
+        t.palmElongation = 1.7
+        t.palmActivationMillimetres = 9
+        t.maxSlope = 0.9
+        t.slopeFloorMillimetres = 0.7
+        t.innerInsetMillimetres = 6
+        t.innerActivationMillimetres = 2.7
+        t.innerMaxSlope = 0.55
+        t.deepInsetMillimetres = 11
+        t.deepActivationMillimetres = 4.5
+        t.deepMaxSlope = 0.25
+        t.sidewaysEndMillimetres = 9
+        t.sidewaysTravelShare = 0.4
+        t.sidewaysHardMillimetres = 22
+        t.sidewaysUndoMilliseconds = 550
+        var settings = Settings()
+        settings.thresholds = t
+        #expect(Settings.decode(settings.encoded()).thresholds == t)
+        // Every stored field is written: a field added later without a coding key fails here.
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) as? [String: Any]
+        #expect(json?.count == Mirror(reflecting: t).children.count)
+    }
+
+    @Test func aDamagedVersion2BlobNeverFallsBackToVersion1() {
+        let old = Data(#"{"enabled":false,"thresholds":{"band":0.15}}"#.utf8)
+        // Not JSON at all: nothing to read, so the defaults, not the old settings.
+        #expect(Settings.load(current: Data("garbage".utf8), legacy: old) == Settings())
+        // Readable parts win field by field; the damaged part is default; v1 stays out of it.
+        let partly = Data(#"{"thresholds":{"band":0.16},"bottom":"damaged","keys":{"stepPercent":10}}"#.utf8)
+        let loaded = Settings.load(current: partly, legacy: old)
+        #expect(loaded.thresholds.band == 0.16)
+        #expect(loaded.keys.stepPercent == 10)
+        #expect(loaded.bottom == BottomSettings())
+        #expect(loaded.enabled)
+        // Version 1 is read only when there is no version 2 blob at all.
+        #expect(!Settings.load(current: nil, legacy: old).enabled)
+    }
+}

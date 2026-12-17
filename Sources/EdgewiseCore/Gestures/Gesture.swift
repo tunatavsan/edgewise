@@ -121,8 +121,11 @@ public struct GestureConfiguration: Sendable, Equatable {
 /// Rules every recognizer behind it keeps:
 /// - One touch makes at most one gesture. Edge slides go up and down, scrubs and flicks sideways, taps stay still;
 ///   whichever claims a touch first owns it and the others let it go.
-/// - Nothing acts while a key was pressed recently (`GestureThresholds.keyQuietMilliseconds` and the stricter outer
-///   strip rule), with a physical click down, or for a palm.
+/// - Nothing acts while a key was pressed recently (`GestureThresholds.keyQuietMilliseconds`, and the stricter
+///   `edgeTypingMilliseconds` for a touch that lands in the outermost `edgeTypingBand` of the width: slides, taps,
+///   flicks and corner taps alike), with a physical click down, or for a palm. A key pressed while a touch is down
+///   turns that touch down as "typing" (a tap, flick, corner tap, a scrub before it has begun, an edge slide before
+///   it has begun); a scrub or slide that already runs carries on.
 /// - A lifting contact (`Contact.lifting`) never moves a position and never starts a gesture.
 /// - Every touch that came near a gesture leaves a `GestureVerdict`.
 public struct GesturePipeline: Sendable {
@@ -130,13 +133,21 @@ public struct GesturePipeline: Sendable {
     // - The touch decides by where it lands and how it moves first. Edge slides (up and down in a side band) are
     //   decided by `EdgeRecognizer` alone; once one runs, no other recogniser takes any touch that landed under it
     //   (taps, flicks and scrubs see `sliding`), and an edge slide that claims a contact cancels its armed scrub.
-    // - A scrub that began owns its contact: the edge recogniser stops seeing it (as if it had lifted) and a corner
-    //   tap on it is void. A scrub that was only armed lets go when it lifts; the touch may still have been a tap.
+    // - While a scrub runs, no edge slide starts, and while an edge slide runs no scrub starts. A scrub that began owns
+    //   its contact: it is no longer an edge candidate and a corner tap on it is void, but it stays visible to the
+    //   edge recogniser as a second finger. A scrub that was only armed lets go when it lifts; the touch may still
+    //   have been a tap.
+    // - A second finger stops a scrub: any other contact in the top half, or one in the lower half that moves as far
+    //   as the scrub's own activation distance (a thumb or palm resting there, not moving, is no second finger).
     // - Taps and flicks are decided on the lifting frame; a touch that moved sideways far enough to be judged as a
-    //   flick is no tap. Strip, flick zone and top strip do not overlap by default; where an edge band overlaps
-    //   them (the corners) each candidate may log its own verdict, but only the first to claim the touch acts.
+    //   flick is no tap: a tap moves at most 2 mm, a flick at least 4.5 mm. A flick may start anywhere from the bottom
+    //   edge up to `flickZone`, the strip included, so tap and flick are told apart by movement, not by where they
+    //   land. The top strip is apart from both; where an edge band overlaps a zone (the corners) each candidate may
+    //   log its own verdict, but only the first to claim the touch acts.
     // - Typing, a click or a second finger turn every candidate down.
-    // - A side whose edge is off never sees the contacts that landed in its band.
+    // - A side whose edge is off never starts a slide from the contacts that landed in its band, but they stay visible
+    //   to the other side as second fingers.
+    // - A contact id that was reported lifting and comes back touching is not a new touch-down.
     private var engine: PipelineEngine
 
     public var configuration: GestureConfiguration { engine.configuration }

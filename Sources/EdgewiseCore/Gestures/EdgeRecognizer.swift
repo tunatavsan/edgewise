@@ -136,7 +136,11 @@ public struct EdgeRecognizer: Sendable {
         return tracks.values.compactMap { $0.peeked ? $0.edge.map(EdgeEvent.released) : nil }
     }
 
-    public mutating func feed(_ frame: Frame) -> [EdgeEvent] {
+    /// Feeds one frame. Every contact on the pad is passed in, so each one counts as a second finger for the others.
+    /// - `excluded`: contacts that may never become a slide here (their edge is off, or another gesture owns them).
+    ///   They are rejected without a verdict and stay visible as second fingers.
+    /// - `suspended`: another gesture is running; nothing new may start (a touch is turned down as `busy`).
+    public mutating func feed(_ frame: Frame, excluded: Set<Int> = [], suspended: Bool = false) -> [EdgeEvent] {
         var events: [EdgeEvent] = []
         let present = Set(frame.contacts.map(\.id))
 
@@ -165,9 +169,14 @@ public struct EdgeRecognizer: Sendable {
                 track.maxSize = max(track.maxSize, contact.size)
                 track.maxElongation = max(track.maxElongation, contact.elongation)
                 track.fingerID = contact.fingerID
+                if excluded.contains(contact.id), track.state == .candidate {
+                    // Another gesture took this finger: it stays on the pad as a second finger, nothing more.
+                    events += unpeek(&track)
+                    track.state = .rejected
+                }
                 tracks[contact.id] = track
             } else if !contact.lifting {
-                touchDown(contact, frame)
+                touchDown(contact, frame, excluded: excluded.contains(contact.id), suspended: suspended)
             }
         }
 
@@ -207,6 +216,12 @@ public struct EdgeRecognizer: Sendable {
 
         let candidates = tracks.values.filter { $0.state == .candidate }.sorted { $0.down < $1.down }
         for candidate in candidates {
+            if suspended {
+                tracks[candidate.id]?.state = .rejected
+                report(candidate, .busy, at: frame.time)
+                events += unpeek(candidate.id)
+                continue
+            }
             if !candidate.lifting, judge(candidate, frame), let edge = candidate.edge {
                 tracks[candidate.id]?.state = .active
                 tracks[candidate.id]?.peeked = false
@@ -228,7 +243,7 @@ public struct EdgeRecognizer: Sendable {
         // One peek at a time: the oldest finger still resting on an edge, finger-sized, still, and not while typing.
         if !tracks.values.contains(where: \.peeked),
             frame.sinceKeyPress >= thresholds.peekQuietMilliseconds,
-            let waiting = tracks.values.filter({ $0.state == .candidate }).min(by: { $0.down < $1.down }),
+            let waiting = tracks.values.filter({ $0.state == .candidate && !$0.lifting }).min(by: { $0.down < $1.down }),
             frame.time - waiting.down >= peekMilliseconds, let edge = waiting.edge,
             waiting.maxSize <= thresholds.peekMaxSize, !palmShaped(waiting),
             abs(waiting.x - waiting.startX) * surface.widthMillimetres <= thresholds.peekMaxDriftMillimetres
@@ -237,6 +252,12 @@ public struct EdgeRecognizer: Sendable {
             events.append(.touched(edge))
         }
         return events
+    }
+
+    private func unpeek(_ track: inout Track) -> [EdgeEvent] {
+        guard track.peeked, let edge = track.edge else { return [] }
+        track.peeked = false
+        return [.released(edge)]
     }
 
     private mutating func unpeek(_ id: Int) -> [EdgeEvent] {
@@ -257,7 +278,7 @@ public struct EdgeRecognizer: Sendable {
         return delta == 0 ? [] : [.moved(edge, delta)]
     }
 
-    private mutating func touchDown(_ contact: Contact, _ frame: Frame) {
+    private mutating func touchDown(_ contact: Contact, _ frame: Frame, excluded: Bool, suspended: Bool) {
         let edge = edge(atX: contact.x)
         let near: Edge? = contact.x < nearMissBand ? .left : contact.x > 1 - nearMissBand ? .right : nil
         var track = Track(
@@ -267,12 +288,17 @@ public struct EdgeRecognizer: Sendable {
         track.maxElongation = contact.elongation
         track.fingerID = contact.fingerID
         tracks[contact.id] = track
+        if excluded {
+            track.state = .rejected
+            tracks[contact.id] = track
+            return
+        }
         let reason: EdgeRejection? =
             edge == nil ? .outsideBand
-            : active != nil ? .busy
+            : active != nil || suspended ? .busy
             : frame.buttonDown ? .button
             : contact.size > thresholds.maxContactSize ? .size
-            : frame.sinceKeyPress < keyQuiet(atX: contact.x) ? .typing
+            : frame.sinceKeyPress < thresholds.keyQuiet(atX: contact.x) ? .typing
             : nil
         if let reason {
             track.state = edge == nil ? .other : .rejected
@@ -302,7 +328,7 @@ public struct EdgeRecognizer: Sendable {
         let reason: EdgeRejection? =
             frame.buttonDown ? .button
             : track.maxSize > thresholds.maxContactSize ? .size
-            : frame.sinceKeyPress < keyQuiet(atX: track.startX) ? .typing
+            : frame.sinceKeyPress < thresholds.keyQuiet(atX: track.startX) ? .typing
             : drift > max(thresholds.maxDriftMillimetres, allowance) ? (abs(travel) >= 1 ? .diagonal : .drift)
             : tracks.values.contains(where: { $0.id != track.id && blocks($0, track) }) ? .secondFinger
             : frame.time - track.down > thresholds.activationWindowMilliseconds ? .window
@@ -320,12 +346,6 @@ public struct EdgeRecognizer: Sendable {
         }
         lastY = [track.id: track.y]
         return true
-    }
-
-    /// The quiet after typing a touch needs: longer at the very outer edge, where typing palms brush the pad.
-    private func keyQuiet(atX x: Double) -> Double {
-        min(x, 1 - x) < thresholds.edgeTypingBand
-            ? max(thresholds.keyQuietMilliseconds, thresholds.edgeTypingMilliseconds) : thresholds.keyQuietMilliseconds
     }
 
     private func palm(_ track: Track) -> Bool { track.maxSize > thresholds.maxContactSize }

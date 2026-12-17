@@ -102,6 +102,7 @@ struct TapTracker: Sendable {
                 if current.reason == nil {
                     current.reason =
                         others ? "secondFinger" : sliding ? "slide"
+                        : frame.keyPressed(since: current.down) ? "typing"
                         : frame.time - current.down > maximumMilliseconds ? "slow" : nil
                 }
                 return [outcome(current, at: frame.time, reason: current.reason)]
@@ -112,6 +113,7 @@ struct TapTracker: Sendable {
             if current.reason == nil {
                 current.reason =
                     others ? "secondFinger" : sliding ? "slide" : frame.buttonDown ? "button"
+                    : frame.keyPressed(since: current.down) ? "typing"
                     : contact.size > maximumContactSize ? "palm"
                     : movement(current) > maximumMovementMillimetres ? "moved"
                     : frame.time - current.down > maximumMilliseconds ? "slow" : nil

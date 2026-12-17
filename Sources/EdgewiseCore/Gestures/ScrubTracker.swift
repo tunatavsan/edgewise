@@ -12,12 +12,15 @@ struct ScrubTracker: Sendable {
     var straightness = 0.6
     /// The finger may move this little while it rests.
     var restToleranceMillimetres = 1.0
-    /// Another contact lower than this share of the height from the top is a resting thumb or palm, not a finger.
+    /// Another contact lower than this share of the height from the top is a resting thumb or palm, not a finger, as
+    /// long as it stays put. In the upper half any other contact is a second finger; in the lower half it becomes one
+    /// once it has moved `activationMillimetres` from where it was when the scrub's finger landed (or from where it
+    /// first appeared, when it came later).
     var restBand = 0.5
     /// An armed finger that has not begun this long after arming was only resting.
     var activationWindowMilliseconds = 800.0
-    /// The top edge lies under the space bar.
-    var keyQuietMilliseconds = 750.0
+    /// Quiet after typing a landing needs (`GestureThresholds.keyQuietMilliseconds`).
+    var keyQuietMilliseconds: Double
     var maximumContactSize: Double
     var surface: Surface
 
@@ -42,13 +45,19 @@ struct ScrubTracker: Sendable {
 
     private var track: Track?
     private var present: Set<Int> = []
+    /// Where each contact was when it first showed up (or when the scrub's finger landed): the lower half's rest check.
+    private var anchors: [Int: (x: Double, y: Double)] = [:]
 
     init(thresholds: GestureThresholds, surface: Surface) {
         maximumContactSize = thresholds.maxContactSize
+        keyQuietMilliseconds = thresholds.keyQuietMilliseconds
         self.surface = surface
     }
 
-    mutating func configure(thresholds: GestureThresholds) { maximumContactSize = thresholds.maxContactSize }
+    mutating func configure(thresholds: GestureThresholds) {
+        maximumContactSize = thresholds.maxContactSize
+        keyQuietMilliseconds = thresholds.keyQuietMilliseconds
+    }
 
     /// The contact whose scrub has begun.
     var beganID: Int? { track.flatMap { $0.phase == .began ? $0.id : nil } }
@@ -66,6 +75,7 @@ struct ScrubTracker: Sendable {
         defer {
             track = nil
             present = []
+            anchors = [:]
         }
         guard let current = track, current.phase == .armed || current.phase == .began else { return [] }
         return [.cancelled]
@@ -88,6 +98,14 @@ struct ScrubTracker: Sendable {
             numbers: numbers(t, time: time))
     }
 
+    /// A contact other than the scrub's that has travelled far enough to be a finger and not a resting thumb or palm.
+    private func moved(_ contact: Contact) -> Bool {
+        guard let anchor = anchors[contact.id] else { return false }
+        return hypot(
+            (contact.x - anchor.x) * surface.widthMillimetres, (contact.y - anchor.y) * surface.heightMillimetres)
+            >= activationMillimetres
+    }
+
     /// Feeds one frame. `edgeClaim` is the contact an edge slide owns; `sliding` is true while one runs.
     mutating func feed(
         _ frame: Frame, band: Double, restMilliseconds: Double, cornerMillimetres: Double?, edgeClaim: Int?, sliding: Bool
@@ -97,6 +115,11 @@ struct ScrubTracker: Sendable {
         let before = present
         present = Set(frame.contacts.map(\.id))
         var result = Result()
+        // With nothing followed the anchors follow every contact, so they are where things were at the landing.
+        anchors = anchors.filter { present.contains($0.key) }
+        for contact in frame.contacts where track == nil || anchors[contact.id] == nil {
+            anchors[contact.id] = (contact.x, contact.y)
+        }
 
         if var t = track {
             guard let contact = frame.contacts.first(where: { $0.id == t.id }) else {
@@ -121,12 +144,15 @@ struct ScrubTracker: Sendable {
                 track = t
                 return result
             }
-            let others = frame.contacts.contains { $0.id != t.id && 1 - $0.y < restBand }
+            let others = frame.contacts.contains { $0.id != t.id && (1 - $0.y < restBand || moved($0)) }
             let dropped =
                 (t.startY - contact.y) * surface.heightMillimetres > dropMillimetres
                 || (1 - contact.y) * surface.heightMillimetres > leaveMillimetres
+            // A key during the touch turns it down until it has begun; once it runs it is the owner's to keep.
+            let typing = t.phase != .began && frame.keyPressed(since: t.down)
             let stop: String? =
                 edgeClaim == t.id ? "slide" : others ? "secondFinger" : frame.buttonDown ? "button"
+                : typing ? "typing"
                 : contact.size > maximumContactSize ? "palm" : dropped ? "dropped" : nil
             if let stop {
                 // Over without committing; armed or began owes its one `cancelled`.

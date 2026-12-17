@@ -1,7 +1,7 @@
 import Foundation
 
 /// The bottom strip of the trackpad, split into three tap zones (left, middle, right), plus sideways flicks that start
-/// a little higher. What each tap and flick does is in `Bindings`.
+/// anywhere from the bottom edge up to `flickZone` (the strip included; a tap and a flick differ by movement). What each tap and flick does is in `Bindings`.
 public struct BottomSettings: Codable, Sendable, Equatable {
     /// Taps in the strip act (by default: back 10 s, play or pause, forward 10 s).
     public var taps = true

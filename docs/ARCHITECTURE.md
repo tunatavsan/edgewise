@@ -49,8 +49,8 @@ scripts/            check.sh (the gate), build.sh (packaging), make-icon.swift
   events, which is what lets calibration replay a recording under candidate settings. Inside, `PipelineEngine` owns
   `EdgeRecognizer` (left and right slides), `ScrubTracker` (the top edge), two `TapTracker`s (the bottom strip and the
   corners) and `BottomSwipe` (flicks). The ownership rules are in the comment on `GesturePipeline`: one touch makes at
-  most one gesture, whichever recogniser claims it first owns it, typing and clicks and second fingers and palms turn
-  every candidate down, and every touch that came near a gesture leaves a `GestureVerdict` with the reason.
+  most one gesture, whichever recogniser claims it first owns it, typing (also a key pressed during a touch) and clicks and second fingers and palms turn
+  every candidate down, and while a scrub or a slide runs the other does not start, and every touch that came near a gesture leaves a `GestureVerdict` with the reason.
 - **Level code** (`LevelMapper`, `Feel`, `BoostDrive`, `VolumeWall`, `FlickJudge`, `KeyStep`) turns finger travel into a
   level: velocity-dependent gain, a stepped mode for volume with a dead band so a finger resting on a boundary never
   flickers, magnets that settle on detents, the elastic wall at the top of the range and the two-stage boost.
