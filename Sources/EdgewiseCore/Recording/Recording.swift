@@ -49,11 +49,14 @@ public struct RecordingEvent: Sendable, Equatable {
     public var kind: String
     public var step: String
     public var t: Double
+    /// Contact ids the event is about (the `redo` event: fingers still down when a step restarted); empty otherwise.
+    public var contacts: [Int]
 
-    public init(kind: String, step: String, t: Double) {
+    public init(kind: String, step: String, t: Double, contacts: [Int] = []) {
         self.kind = kind
         self.step = step
         self.t = t
+        self.contacts = contacts
     }
 }
 
@@ -77,6 +80,15 @@ public struct Recording: Sendable, Equatable {
     public var frames: [RecordedFrame]
     /// Lines that could not be read (not JSON, or a frame without its mandatory fields).
     public var skippedLines = 0
+    /// The settings a calibration session ran under (the gesture-relevant part), so a replay can reproduce its result.
+    /// Nil for recordings that carry no such line (every recording made before it existed).
+    public var calibrationSettings: Settings?
+
+    /// The event kind of the line that carries `calibrationSettings`.
+    public static let calibrationSettingsKind = "calibration-settings"
+    /// The event kind a calibration writes when a step restarts while a finger stays on the pad: the contacts listed
+    /// were down before the restart and must not count as attempts of the restarted step.
+    public static let redoKind = "redo"
 
     public init(devices: [RecordingDevice] = [], events: [RecordingEvent] = [], frames: [RecordedFrame] = []) {
         self.devices = devices
@@ -134,10 +146,20 @@ extension Recording {
                             family: family, builtIn: object["builtIn"] as? Bool ?? false,
                             widthMillimetres: width / 100, heightMillimetres: height / 100,
                             t: Self.number(object["t"]) ?? 0))
+                } else if kind == Self.calibrationSettingsKind {
+                    if let nested = object["settings"], JSONSerialization.isValidJSONObject(nested),
+                        let data = try? JSONSerialization.data(withJSONObject: nested)
+                    {
+                        calibrationSettings = Settings.decode(data)
+                    } else {
+                        skippedLines += 1
+                    }
                 } else {
+                    let contacts = (object["contacts"] as? [NSNumber])?.map(\.intValue) ?? []
                     events.append(
                         RecordingEvent(
-                            kind: kind, step: object["step"] as? String ?? "", t: Self.number(object["t"]) ?? 0))
+                            kind: kind, step: object["step"] as? String ?? "", t: Self.number(object["t"]) ?? 0,
+                            contacts: contacts))
                 }
                 continue
             }
@@ -218,11 +240,19 @@ extension Recording {
                 "height": Int((device.heightMillimetres * 100).rounded()), "startStatus": 0,
             ])
         }
+        if let settings = calibrationSettings, let data = settings.encoded(),
+            let nested = try? JSONSerialization.jsonObject(with: data)
+        {
+            lines.append(Self.json(["event": Self.calibrationSettingsKind, "step": "start", "t": 0, "settings": nested]))
+        }
         let merged: [(t: Double, line: Line)] =
             events.map { ($0.t, .event($0)) } + frames.map { ($0.t, .frame($0)) }
         for item in merged.enumerated().sorted(by: { ($0.element.t, $0.offset) < ($1.element.t, $1.offset) }).map(\.element) {
             switch item.line {
-            case .event(let event): lines.append(Self.json(["event": event.kind, "step": event.step, "t": event.t]))
+            case .event(let event):
+                var object: [String: Any] = ["event": event.kind, "step": event.step, "t": event.t]
+                if !event.contacts.isEmpty { object["contacts"] = event.contacts }
+                lines.append(Self.json(object))
             case .frame(let recorded): lines.append(Self.json(Self.object(recorded)))
             }
         }

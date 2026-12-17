@@ -45,6 +45,13 @@ struct CalibrationTestHand {
         }
     }
 
+    /// A quiet everyday-use step: the pointer step ran and nothing fired. A proposal may only widen a zone when the
+    /// recording holds such a step (or typing), so a test about widening needs one.
+    mutating func quietEverydayUse() {
+        step = "pointer"
+        idle(2000)
+    }
+
     // Shapes
 
     static func rest(_ x: Double, _ y: Double, milliseconds: Double) -> [(Double, Double)] {

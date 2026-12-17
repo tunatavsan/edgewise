@@ -51,6 +51,8 @@ struct TouchObservation: Sendable {
     private var pipeline: GesturePipeline
     let surface: Surface
     private var open: [ObservedTouch] = []
+    /// Contacts that are in the very next frame but began before it, in frames the recording no longer holds.
+    private var excludedIDs: Set<Int> = []
     private let skipsIdleFrames: Bool
     private(set) var activeContactID: Int?
 
@@ -72,8 +74,18 @@ struct TouchObservation: Sendable {
         for index in open.indices { open[index].crossed = true }
     }
 
+    /// Ids of the touches that are down now.
+    var openContactIDs: Set<Int> { Set(open.map(\.id)) }
+
+    /// A replay of a recording where a step restarted with fingers held: those contacts show up in the next frame as
+    /// new touches, but they began earlier and count for nothing, as they did live.
+    mutating func excludeContactsInNextFrame(_ ids: Set<Int>) {
+        excludedIDs.formUnion(ids)
+    }
+
     mutating func feed(_ frame: Frame, label: String) -> Result {
         var result = Result()
+        defer { excludedIDs = [] }
         if skipsIdleFrames && frame.contacts.isEmpty && open.isEmpty && pipeline.isIdle {
             activeContactID = nil
             return result
@@ -109,7 +121,7 @@ struct TouchObservation: Sendable {
                     id: contact.id, downTime: frame.time, startX: contact.x, startY: contact.y, endX: contact.x,
                     endY: contact.y, minX: contact.x, maxX: contact.x, minY: contact.y, maxY: contact.y,
                     maxSize: contact.size, maxElongation: contact.elongation, sinceKeyAtDown: frame.sinceKeyPress,
-                    stepLabel: label))
+                    stepLabel: label, crossed: excludedIDs.contains(contact.id)))
         }
 
         for verdict in verdicts {

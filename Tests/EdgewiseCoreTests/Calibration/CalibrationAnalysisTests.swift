@@ -13,6 +13,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
     for millimetres in landing { hand.slide(.right, millimetresFromEdge: millimetres) }
     hand.step = "leftEdge"
     for millimetres in landing { hand.slide(.left, millimetresFromEdge: millimetres) }
+    hand.quietEverydayUse()
     return hand
 }
 
@@ -105,6 +106,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         var hand = CalibrationTestHand()
         hand.step = "rightEdge"
         for _ in 0..<6 { hand.slide(.right, millimetresFromEdge: 4.5) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: current)
         #expect(result.improves)
         #expect(result.rows.first?.before == 0)
@@ -141,6 +143,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         hand.step = "bottomTaps"
         // Nine taps, 13 mm up: above the default 11.5 mm strip.
         for x in [0.1, 0.15, 0.2, 0.45, 0.5, 0.55, 0.8, 0.85, 0.9] { hand.tap(x: x, y: 13 / height) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
         let row = try #require(result.rows.first)
         #expect(row.title == "Bottom taps")
@@ -157,6 +160,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         for x in [0.15, 0.18, 0.2] { hand.tap(x: x) }
         for x in [0.3, 0.5, 0.7] { hand.tap(x: x) }
         for x in [0.8, 0.82, 0.85] { hand.tap(x: x) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
         let row = try #require(result.rows.first)
         #expect(row.before == 7)
@@ -171,6 +175,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         let y = 14 / height
         for _ in 0..<3 { hand.flick(from: 0.3, to: 0.6, y: y) }
         for _ in 0..<3 { hand.flick(from: 0.6, to: 0.3, y: y) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
         let row = try #require(result.rows.first)
         #expect(row.title == "Bottom flicks")
@@ -184,6 +189,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         var hand = CalibrationTestHand()
         hand.step = "topScrub"
         for _ in 0..<4 { hand.scrub(y: 1 - 16 / height) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
         let row = try #require(result.rows.first)
         #expect(row.title == "Top edge slides")
@@ -199,6 +205,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         let y = 1 - 5 / height
         for _ in 0..<2 { hand.cornerTap(x: 0.5 - (0.5 - 17 / width), y: y); hand.cornerTap(x: 17 / width, y: y); hand.idle(1000) }
         for _ in 0..<2 { hand.cornerTap(x: x, y: y); hand.cornerTap(x: x, y: y); hand.idle(1000) }
+        hand.quietEverydayUse()
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
         let row = try #require(result.rows.first)
         #expect(row.title == "Corner double taps")
@@ -237,7 +244,10 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         // The session pauses before the next step; the hand waits it out.
         hand.idle(800)
         for millimetres in [13, 13.4, 13.8, 14, 13.2, 13.6] { hand.slide(.left, millimetresFromEdge: millimetres) }
-        var session = CalibrationSession(settings: Settings(), surface: .macBookPro14, steps: [.rightEdge, .leftEdge])
+        hand.idle(1000)
+        hand.step = "pointer"
+        var session = CalibrationSession(
+            settings: Settings(), surface: .macBookPro14, steps: [.rightEdge, .leftEdge, .pointer])
         let attempts = hand.feed(&session)
         #expect(attempts.count == 12)
         #expect(attempts.allSatisfy { if case .missed = $0.outcome { true } else { false } })

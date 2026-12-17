@@ -191,7 +191,8 @@ func calibrate(_ arguments: [String]) -> Int32 {
         print("usage: edgewise-lab calibrate <frames.jsonl> [--map-v1] [--settings <settings.json>]")
         return 2
     }
-    var settings = Settings()
+    // What the session ran under, when the recording says; else the defaults. `--settings` overrides both.
+    var settings = recording.calibrationSettings ?? Settings()
     if let settingsPath {
         guard let data = FileManager.default.contents(atPath: settingsPath) else {
             print("cannot read \(settingsPath)")
@@ -215,6 +216,7 @@ func calibrate(_ arguments: [String]) -> Int32 {
         print("\(row.title.padding(toLength: 32, withPad: " ", startingAt: 0)) \(row.before)\(total) -> \(row.after)")
     }
     for change in result.changes { print("change: \(change.name) \(change.before) -> \(change.after)") }
+    if !result.everydayUseMeasured { print("everyday use was not measured: nothing was widened") }
     print("improves: \(result.improves)")
     print(String(format: "analysis took %.3f s", seconds))
     return 0
@@ -228,8 +230,18 @@ guard arguments.first == "replay" else {
 }
 let json = arguments.contains("--json")
 let paths = arguments.dropFirst().filter { $0 != "--json" }
-let files = paths.compactMap(replay(path:))
-guard !paths.isEmpty, files.count == paths.count else {
+// A calibration recording is analysed, not scored step by step: say so instead of printing "not scored" per step.
+var replayable: [String] = []
+for path in paths {
+    if let recording = try? Recording.read(contentsOf: path), recording.isCalibration {
+        print("\(path): this is a calibration recording, which replay does not score. Use: edgewise-lab calibrate \(path)")
+    } else {
+        replayable.append(path)
+    }
+}
+if !paths.isEmpty && replayable.isEmpty { exit(0) }
+let files = replayable.compactMap(replay(path:))
+guard !paths.isEmpty, files.count == replayable.count else {
     print("usage: edgewise-lab replay [--json] <frames.jsonl>...")
     exit(2)
 }

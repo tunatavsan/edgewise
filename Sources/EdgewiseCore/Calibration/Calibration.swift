@@ -186,12 +186,33 @@ public struct CalibrationResult: Sendable, Equatable {
     public var changes: [CalibrationChange]
     /// The proposal scores above the current settings. When false the app offers no Apply, only the numbers.
     public var improves: Bool
+    /// The settings the analysis started from: what `proposed` is compared with to find the values it changes.
+    public var baseline: Settings
+    /// False when the recording holds neither everyday pointer use nor typing: nothing then says what a wider surface
+    /// would fire by mistake, so the proposal widens nothing and the page says what was not measured.
+    public var everydayUseMeasured: Bool
 
-    public init(proposed: Settings, rows: [CalibrationRow], changes: [CalibrationChange], improves: Bool) {
+    public init(
+        proposed: Settings, rows: [CalibrationRow], changes: [CalibrationChange], improves: Bool,
+        baseline: Settings? = nil, everydayUseMeasured: Bool = true
+    ) {
         self.proposed = proposed
         self.rows = rows
         self.changes = changes
         self.improves = improves
+        self.baseline = baseline ?? proposed
+        self.everydayUseMeasured = everydayUseMeasured
+    }
+
+    /// `settings` with only the calibration values this result changes put in, and `calibratedAt` set. Whatever else
+    /// was changed since the analysis began (the top mode, the power switch) stays as it is now.
+    public func applying(to settings: Settings, at date: Date) -> Settings {
+        var merged = settings
+        for knob in CalibrationKnob.allCases where knob.value(proposed) != knob.value(baseline) {
+            knob.set(knob.value(proposed), in: &merged)
+        }
+        merged.calibratedAt = date
+        return merged
     }
 }
 
@@ -200,5 +221,15 @@ public enum CalibrationAnalysis {
     /// `current`. Pure and deterministic; may take up to a second for a full recording.
     public static func analyze(_ recording: Recording, current: Settings) -> CalibrationResult {
         CalibrationAnalyzer(recording: recording, current: current).run()
+    }
+}
+
+extension Recording {
+    /// Whether a calibration session made this recording: its settings line, a redo line, or frames labelled with a
+    /// calibration step (not `typing`, which the v1 probe recordings use too).
+    public var isCalibration: Bool {
+        if calibrationSettings != nil || events.contains(where: { $0.kind == Self.redoKind }) { return true }
+        let labels = Set(CalibrationStep.allCases.filter { $0 != .typing }.map(\.rawValue))
+        return frames.contains { labels.contains($0.step) }
     }
 }

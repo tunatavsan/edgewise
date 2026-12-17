@@ -18,6 +18,8 @@ struct CalibrationSessionCore: Sendable {
     private var observation: TouchObservation
     private var grouper: AttemptGrouper?
     private var frames: [RecordedFrame] = []
+    /// One per redo that left a finger on the pad: which contacts were held through it.
+    private var redoEvents: [RecordingEvent] = []
     /// Where the current step's frames start in `frames`, so a redo can drop them.
     private var stepFrameStart = 0
     private var stepStartTime: Double?
@@ -162,6 +164,15 @@ struct CalibrationSessionCore: Sendable {
     mutating func redoStep() {
         guard stepIndex < steps.count else { return }
         frames.removeSubrange(stepFrameStart...)
+        // The finger that stays on the pad is "crossed" here, but the recording keeps only the frames after this point,
+        // where it looks like a fresh touch under the step's label. Say so, so the analysis leaves it out as well.
+        let held = observation.openContactIDs
+        if !held.isEmpty {
+            redoEvents.append(
+                RecordingEvent(
+                    kind: Recording.redoKind, step: steps[stepIndex].rawValue, t: lastFrameTime / 1000 * 1000,
+                    contacts: held.sorted()))
+        }
         observation.markOpenCrossed()
         beginStep()
     }
@@ -174,11 +185,16 @@ struct CalibrationSessionCore: Sendable {
     }
 
     func recording() -> Recording {
-        Recording(
+        var recording = Recording(
             devices: [
                 RecordingDevice(
                     family: 109, builtIn: true, widthMillimetres: surface.widthMillimetres,
                     heightMillimetres: surface.heightMillimetres)
-            ], frames: frames)
+            ], events: redoEvents, frames: frames)
+        // What the gestures ran under; what a shortcut is bound to has no part in it and stays out of the file.
+        var recorded = settings
+        recorded.bindings = Bindings()
+        recording.calibrationSettings = recorded
+        return recording
     }
 }

@@ -28,9 +28,13 @@ struct CalibrationEvaluation {
     }
 }
 
-/// The settings the analysis may change, each with how it narrows and what it needs as evidence.
+/// The settings the analysis may change, each with how it narrows and what it needs as evidence. The last two are
+/// set from the measurements and never narrowed by the search.
 enum CalibrationKnob: CaseIterable {
-    case band, maxContactSize, palmElongation, stripHeight, topBand, cornerSize
+    case band, maxContactSize, palmElongation, stripHeight, topBand, cornerSize, middleWidth, keyQuiet
+
+    /// Whether the search can narrow it: a surface that grows with the value, so a smaller one fires less.
+    var isNarrowable: Bool { self != .middleWidth && self != .keyQuiet }
 
     func value(_ settings: Settings) -> Double {
         switch self {
@@ -40,6 +44,8 @@ enum CalibrationKnob: CaseIterable {
         case .stripHeight: settings.bottom.stripHeight
         case .topBand: settings.top.band
         case .cornerSize: settings.corners.sizeMillimetres
+        case .middleWidth: settings.bottom.middleWidth
+        case .keyQuiet: settings.thresholds.keyQuietMilliseconds
         }
     }
 
@@ -51,6 +57,8 @@ enum CalibrationKnob: CaseIterable {
         case .stripHeight: settings.bottom.stripHeight = value
         case .topBand: settings.top.band = value
         case .cornerSize: settings.corners.sizeMillimetres = value
+        case .middleWidth: settings.bottom.middleWidth = value
+        case .keyQuiet: settings.thresholds.keyQuietMilliseconds = value
         }
     }
 
@@ -61,6 +69,7 @@ enum CalibrationKnob: CaseIterable {
         case .maxContactSize, .palmElongation: 0.05
         case .stripHeight, .topBand: 0.5 / surface.heightMillimetres
         case .cornerSize: 0.5
+        case .middleWidth, .keyQuiet: 0
         }
     }
 
@@ -73,6 +82,7 @@ enum CalibrationKnob: CaseIterable {
         case .stripHeight: BottomSettings.stripHeightRange.lowerBound
         case .topBand: TopSettings.bandRange.lowerBound
         case .cornerSize: CornerSettings.sizeRange.lowerBound
+        case .middleWidth, .keyQuiet: value(Settings())
         }
     }
 
@@ -84,6 +94,7 @@ enum CalibrationKnob: CaseIterable {
         case .stripHeight: [.tap, .flick]
         case .topBand: [.scrub]
         case .cornerSize: [.corner]
+        case .middleWidth, .keyQuiet: []
         }
     }
 
@@ -95,6 +106,8 @@ enum CalibrationKnob: CaseIterable {
         case .stripHeight: [.bottomTaps, .bottomFlicks]
         case .topBand: [.topScrub]
         case .cornerSize: [.cornerTaps]
+        case .middleWidth: [.bottomTaps]
+        case .keyQuiet: [.typing]
         }
     }
 }
@@ -109,41 +122,89 @@ struct CalibrationAnalyzer {
 
     private var surface: Surface { recording.primaryDevice?.surface ?? .macBookPro14 }
 
-    /// The frames of the primary device with their labels, once.
-    private var frames: [(frame: Frame, label: String)] {
+    /// The frames of the primary device with their labels, once; and the contacts a redo left on the pad, named in the
+    /// first frame after it (they began in frames the recording dropped).
+    private var frames: [LabelledFrame] {
         let family = recording.primaryDevice?.family ?? 109
-        return recording.frames.filter { $0.family == family }.map { ($0.frame, $0.step) }
+        let redos = recording.events.filter { $0.kind == Recording.redoKind }.sorted { $0.t < $1.t }
+        var next = 0
+        var labelled: [LabelledFrame] = []
+        for recorded in recording.frames where recorded.family == family {
+            var held = Set<Int>()
+            while next < redos.count, redos[next].t < recorded.t {
+                held.formUnion(redos[next].contacts)
+                next += 1
+            }
+            labelled.append((recorded.frame, recorded.step, held))
+        }
+        return labelled
     }
+
+    typealias LabelledFrame = (frame: Frame, label: String, held: Set<Int>)
 
     func run() -> CalibrationResult {
         let labelled = frames
         let evaluate = { (settings: Settings) in evaluation(of: settings, frames: labelled) }
         let base = evaluate(current)
         guard !base.steps.isEmpty else {
-            return CalibrationResult(proposed: current, rows: [], changes: [], improves: false)
+            return CalibrationResult(proposed: current, rows: [], changes: [], improves: false, baseline: current)
         }
+        // Without the negative steps nothing says what a wider surface would catch by mistake.
+        let everydayUseMeasured = base.steps[.pointer]?.ran == true || base.steps[.typing]?.ran == true
 
         var best = (settings: current, evaluation: base)
-        var candidate = candidateSettings(from: base)
+        var candidate = withoutUntestedWidening(candidateSettings(from: base), measured: everydayUseMeasured)
         if candidate != current {
             var candidateEvaluation = evaluate(candidate)
             search(&candidate, &candidateEvaluation, evaluate: evaluate)
+            prune(&candidate, &candidateEvaluation, evaluate: evaluate)
             if candidateEvaluation.score > best.evaluation.score { best = (candidate, candidateEvaluation) }
         }
-        let defaults = defaultSettings(applyingTo: current, evidence: base)
+        var defaults = withoutUntestedWidening(
+            defaultSettings(applyingTo: current, evidence: base), measured: everydayUseMeasured)
         if defaults != current && defaults != candidate {
-            let defaultsEvaluation = evaluate(defaults)
+            var defaultsEvaluation = evaluate(defaults)
+            prune(&defaults, &defaultsEvaluation, evaluate: evaluate)
             if defaultsEvaluation.score > best.evaluation.score { best = (defaults, defaultsEvaluation) }
         }
 
         return CalibrationResult(
             proposed: best.settings, rows: rows(before: base, after: best.evaluation),
-            changes: changes(from: current, to: best.settings), improves: best.evaluation.score > base.score)
+            changes: changes(from: current, to: best.settings), improves: best.evaluation.score > base.score,
+            baseline: current, everydayUseMeasured: everydayUseMeasured)
+    }
+
+    /// A value wider than the current one is only safe when everyday use was recorded to catch what it lets in; else it
+    /// goes back to the current value (narrowing changes stay).
+    private func withoutUntestedWidening(_ proposal: Settings, measured: Bool) -> Settings {
+        guard !measured else { return proposal }
+        var result = proposal
+        for knob in CalibrationKnob.allCases where knob.isNarrowable && knob.value(proposal) > knob.value(current) {
+            knob.set(knob.value(current), in: &result)
+        }
+        return result
+    }
+
+    /// Puts every changed value back to the current one where that does not lower the score, in the order of
+    /// `CalibrationKnob.allCases`: a change the recording does not need does not ride along with one it does.
+    private func prune(
+        _ settings: inout Settings, _ evaluation: inout CalibrationEvaluation,
+        evaluate: (Settings) -> CalibrationEvaluation
+    ) {
+        for knob in CalibrationKnob.allCases where knob.value(settings) != knob.value(current) {
+            var trial = settings
+            knob.set(knob.value(current), in: &trial)
+            let trialEvaluation = evaluate(trial)
+            if trialEvaluation.score >= evaluation.score {
+                settings = trial
+                evaluation = trialEvaluation
+            }
+        }
     }
 
     // MARK: Replay
 
-    func evaluation(of settings: Settings, frames: [(frame: Frame, label: String)]) -> CalibrationEvaluation {
+    func evaluation(of settings: Settings, frames: [LabelledFrame]) -> CalibrationEvaluation {
         var observation = TouchObservation(settings: settings, surface: surface, skipsIdleFrames: true)
         var groupers: [CalibrationStep: AttemptGrouper] = [:]
         var result = CalibrationEvaluation()
@@ -152,7 +213,8 @@ struct CalibrationAnalyzer {
         for step in CalibrationStep.allCases {
             groupers[step] = AttemptGrouper(step: step, surface: surface)
         }
-        for (frame, label) in frames {
+        for (frame, label, held) in frames {
+            if !held.isEmpty { observation.excludeContactsInNextFrame(held) }
             if let step = CalibrationStep(rawValue: label) { result.steps[step, default: .init()].ran = true }
             let seen = observation.feed(frame, label: label)
             for fire in seen.fires {
@@ -306,33 +368,33 @@ struct CalibrationAnalyzer {
         for knob in CalibrationKnob.allCases where knob.evidence.contains(where: { evidence.steps[$0]?.ran == true }) {
             knob.set(knob.value(standard), in: &result)
         }
-        if evidence.steps[.bottomTaps]?.ran == true { result.bottom.middleWidth = standard.bottom.middleWidth }
-        if evidence.steps[.typing]?.ran == true {
-            result.thresholds.keyQuietMilliseconds = standard.thresholds.keyQuietMilliseconds
-        }
         return result
     }
 
     // MARK: Search
 
-    /// Narrows each changed value that can cause the false triggers the candidate still has, while the score improves.
+    /// Narrows each changed value that can cause the false triggers the candidate still has, a step at a time down to
+    /// its floor while any remain, even where the score stays level (a step that only clears the way to the next one).
+    /// Keeps the best value seen: the highest score, the least change on a tie.
     private func search(
         _ candidate: inout Settings, _ evaluation: inout CalibrationEvaluation,
         evaluate: (Settings) -> CalibrationEvaluation
     ) {
-        for knob in CalibrationKnob.allCases where knob.value(candidate) != knob.value(current) {
-            let falseKinds = Set(evaluation.steps.values.flatMap(\.falseFires).map(Self.kind(of:)))
-            guard !knob.causes.isDisjoint(with: falseKinds) else { continue }
-            for _ in 0..<40 {
-                let narrower = knob.value(candidate) - knob.narrowStep(surface)
+        for knob in CalibrationKnob.allCases where knob.isNarrowable && knob.value(candidate) != knob.value(current) {
+            var best = (settings: candidate, evaluation: evaluation)
+            var walk = best
+            for _ in 0..<80 {
+                let falseKinds = Set(walk.evaluation.steps.values.flatMap(\.falseFires).map(Self.kind(of:)))
+                guard !knob.causes.isDisjoint(with: falseKinds) else { break }
+                let narrower = knob.value(walk.settings) - knob.narrowStep(surface)
                 guard narrower >= knob.floor - 1e-9 else { break }
-                var trial = candidate
+                var trial = walk.settings
                 knob.set(narrower, in: &trial)
-                let trialEvaluation = evaluate(trial)
-                guard trialEvaluation.score > evaluation.score else { break }
-                candidate = trial
-                evaluation = trialEvaluation
+                walk = (trial, evaluate(trial))
+                if walk.evaluation.score > best.evaluation.score { best = walk }
             }
+            candidate = best.settings
+            evaluation = best.evaluation
         }
     }
 
