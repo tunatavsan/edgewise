@@ -16,7 +16,7 @@ public enum HapticStrength: String, Codable, Sendable, CaseIterable {
 }
 
 /// The thresholds that decide when a touch on an edge becomes a slide. Defaults come from recorded sessions:
-/// replayed, 40 of 42 deliberate slides activated and 1 of 77 taps, clicks, drags, palms and scrolls did.
+/// replayed, 39 of 42 deliberate slides activated and 1 of 77 taps, clicks, drags, palms and scrolls did.
 public struct GestureThresholds: Codable, Sendable, Equatable {
     /// Share of the trackpad width on each side where a slide has to start.
     public var band: Double = 0.10
