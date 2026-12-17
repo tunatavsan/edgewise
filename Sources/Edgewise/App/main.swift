@@ -19,6 +19,7 @@ if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--snapshot-hud=
 if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--calibration-feed=") }) { CalibrationFeed.run(path: String(flag.dropFirst("--calibration-feed=".count))); exit(0) }
 if CommandLine.arguments.contains("--selftest") { SelfTest.run(); exit(0) }
 if CommandLine.arguments.contains("--diagnose") { Diagnose.run(); exit(0) }
+if CommandLine.arguments.contains("--preview-hud") { HUDPreviewRun.run() }
 
 // A second copy would act on every gesture twice; it leaves before touching the pointer or opening a window.
 if AppDelegate.anotherInstanceIsRunning() { exit(0) }

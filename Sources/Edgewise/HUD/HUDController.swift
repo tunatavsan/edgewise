@@ -33,11 +33,18 @@ import SwiftUI
     /// Kept for the app's life, like the controller.
     private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
-    private let frameLog = UserDefaults.standard.bool(forKey: "hud.frameLog")
+    private let frameLog: Bool
+    /// Also receives each frame-log line (`--preview-hud` prints them).
+    private let frameReport: (@MainActor (String) -> Void)?
     private var timings: [String: FrameTiming] = [:]
     private let logger = Logger(subsystem: "com.tavsan.edgewise", category: "hud")
 
-    init() {
+    init(
+        frameLog: Bool = UserDefaults.standard.bool(forKey: "hud.frameLog"),
+        frameReport: (@MainActor (String) -> Void)? = nil
+    ) {
+        self.frameLog = frameLog
+        self.frameReport = frameReport
         readAccessibility()
         let workspace = NSWorkspace.shared.notificationCenter
         let token = workspace.addObserver(
@@ -52,6 +59,45 @@ import SwiftUI
             MainActor.assumeIsolated { self?.screensChanged() }
         }
         observers.append((NotificationCenter.default, screens))
+        BottomBar.prime()
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.warmUp() } }
+    }
+
+    /// Builds every part's view once, hidden, before anything shows. The first entrance of each part otherwise paid
+    /// for building its view and glass, two to four frames at 120 Hz (`--preview-hud`); later entrances reuse it. The
+    /// overlay stays ordered out, so nothing is drawn.
+    private func warmUp() {
+        guard panel == nil, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let now = CACurrentMediaTime()
+        let date = Date()
+        var most = HUDTimeline()
+        most.apply(.level(HUDFixtures.volume(0.5)), at: now, date: date)
+        most.apply(.level(HUDFixtures.brightness(1, nits: 600, boost: 0.3)), at: now, date: date)
+        most.apply(.media(MediaHUD(item: HUDFixtures.song, reason: .changed)), at: now, date: date)
+        most.apply(.placement(HUDFixtures.placement(selected: 1, visible: screen.visibleFrame)), at: now, date: date)
+        for _ in 0..<HUDStage.toastSlots {
+            most.apply(.toast(ActionToast(symbol: "checkmark", title: "Ready")), at: now, date: date)
+        }
+        var switcher = HUDTimeline()
+        let scrub = ScrubHUD(items: HUDFixtures.outputs, selected: 0, lead: 0, phase: .scrubbing)
+        switcher.apply(.scrub(scrub), at: now, date: date)
+        let moment = now + 0.2
+        most.advance(to: moment)
+        switcher.advance(to: moment)
+
+        self.screen = screen
+        layOut()
+        let panel = makePanel()
+        panel.setFrame(screen.frame, display: false)
+        stage.show(most.frame(at: moment))
+        stage.show(switcher.frame(at: moment))
+        stage.show(HUDFrame(calm: timeline.calm))
+        host?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        // Ordering the overlay in still costs a frame or two at the first entrance after it was ordered out (measured:
+        // ordering it in once, transparent, at launch did not help). Keeping it ordered in while idle would avoid that
+        // but keeps a window over everything, full-screen video included, so it is ordered out.
+        self.screen = nil
     }
 
     // MARK: HUDPresenting
@@ -159,7 +205,9 @@ import SwiftUI
     private func layOut(lookingForBar: Bool = false) {
         guard let screen else { return }
         let bar =
-            lookingForBar ? BottomBar.height(on: screen, now: CACurrentMediaTime()) : BottomBar.known(on: screen)
+            lookingForBar
+            ? BottomBar.height(on: screen, now: CACurrentMediaTime()) { [weak self] in self?.barChanged() }
+            : BottomBar.known(on: screen)
         let layout = HUDScreen.of(screen, bottomBar: bar)
         if stage.screen != layout { stage.screen = layout }
         panel?.setFrame(screen.frame, display: false)
@@ -167,6 +215,13 @@ import SwiftUI
             link?.invalidate()
             link = nil
         }
+    }
+
+    /// A bar of another app came, went or changed height while the card or a toast stands above it.
+    private func barChanged() {
+        guard timeline.isUp else { return }
+        layOut()
+        refresh()
     }
 
     private func screensChanged() {
@@ -287,6 +342,7 @@ import SwiftUI
         let line =
             "\(name): \(sorted.count + 1) frames, median \(median.formatted(.number.precision(.fractionLength(1)))) ms, worst \(worst.formatted(.number.precision(.fractionLength(1)))) ms"
         logger.log("\(line, privacy: .public)")
+        frameReport?(line)
     }
 }
 

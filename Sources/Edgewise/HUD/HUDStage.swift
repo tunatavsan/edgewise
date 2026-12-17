@@ -8,20 +8,45 @@ import SwiftUI
     var screen = HUDScreen.sample
     var look = HUDLook()
     var calm = false
+    // Each part keeps its last frame after it leaves, hidden, so its view and glass are built once and not again at
+    // every entrance: building them cost one to three frames at 120 Hz (`--preview-hud`). A hidden part draws nothing
+    // and is not re-evaluated, and the whole overlay is ordered out once nothing is up.
     var left: LevelFrame?
     var right: LevelFrame?
     var card: CardFrame?
     var placement: PlacementFrame?
     var scrub: ScrubFrame?
-    var toasts: [ToastFrame] = []
+    var leftUp = false
+    var rightUp = false
+    var cardUp = false
+    var placementUp = false
+    var scrubUp = false
+    /// Toasts by slot (`id` modulo the slot count): at most three stand at once and their ids follow each other, so
+    /// two never share a slot, and each slot's view is reused.
+    var toasts: [ToastFrame?] = Array(repeating: nil, count: HUDStage.toastSlots)
+    var toastsUp: [Bool] = Array(repeating: false, count: HUDStage.toastSlots)
+    static let toastSlots = 3
 
     func show(_ frame: HUDFrame) {
-        if left != frame.left { left = frame.left }
-        if right != frame.right { right = frame.right }
-        if card != frame.card { card = frame.card }
-        if placement != frame.placement { placement = frame.placement }
-        if scrub != frame.scrub { scrub = frame.scrub }
-        if toasts != frame.toasts { toasts = frame.toasts }
+        if let next = frame.left, left != next { left = next }
+        if leftUp != (frame.left != nil) { leftUp = frame.left != nil }
+        if let next = frame.right, right != next { right = next }
+        if rightUp != (frame.right != nil) { rightUp = frame.right != nil }
+        if let next = frame.card, card != next { card = next }
+        if cardUp != (frame.card != nil) { cardUp = frame.card != nil }
+        if let next = frame.placement, placement != next { placement = next }
+        if placementUp != (frame.placement != nil) { placementUp = frame.placement != nil }
+        if let next = frame.scrub, scrub != next { scrub = next }
+        if scrubUp != (frame.scrub != nil) { scrubUp = frame.scrub != nil }
+        var slots = toasts
+        var up = Array(repeating: false, count: Self.toastSlots)
+        for toast in frame.toasts {
+            let slot = toast.id % Self.toastSlots
+            slots[slot] = toast
+            up[slot] = true
+        }
+        if slots != toasts { toasts = slots }
+        if up != toastsUp { toastsUp = up }
         if calm != frame.calm { calm = frame.calm }
     }
 }
@@ -52,7 +77,9 @@ private struct PreviewLayer: View {
     let stage: HUDStage
 
     var body: some View {
-        if let frame = stage.placement { PlacementPreview(frame: frame, screen: stage.screen, calm: stage.calm) }
+        if let frame = stage.placement {
+            PlacementPreview(frame: frame, screen: stage.screen, calm: stage.calm).opacity(stage.placementUp ? 1 : 0)
+        }
     }
 }
 
@@ -63,6 +90,7 @@ private struct LevelLayer: View {
     var body: some View {
         if let frame = side == .left ? stage.left : stage.right {
             LevelView(frame: frame, screen: stage.screen, calm: stage.calm)
+                .opacity((side == .left ? stage.leftUp : stage.rightUp) ? 1 : 0)
         }
     }
 }
@@ -71,7 +99,9 @@ private struct CardLayer: View {
     let stage: HUDStage
 
     var body: some View {
-        if let frame = stage.card { CardView(frame: frame, screen: stage.screen, calm: stage.calm) }
+        if let frame = stage.card {
+            CardView(frame: frame, screen: stage.screen, calm: stage.calm).opacity(stage.cardUp ? 1 : 0)
+        }
     }
 }
 
@@ -80,8 +110,12 @@ private struct TopLayer: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let frame = stage.placement { PlacementView(frame: frame, screen: stage.screen, calm: stage.calm) }
-            if let frame = stage.scrub { ScrubView(frame: frame, screen: stage.screen, calm: stage.calm) }
+            if let frame = stage.placement {
+                PlacementView(frame: frame, screen: stage.screen, calm: stage.calm).opacity(stage.placementUp ? 1 : 0)
+            }
+            if let frame = stage.scrub {
+                ScrubView(frame: frame, screen: stage.screen, calm: stage.calm).opacity(stage.scrubUp ? 1 : 0)
+            }
         }
     }
 }
@@ -91,11 +125,14 @@ private struct ToastLayer: View {
 
     var body: some View {
         // The card is read only while a toast is up, so the card's ticks do not wake this layer otherwise.
-        if !stage.toasts.isEmpty {
-            let cardTop = stage.card.map { card in stage.screen.card.minY + CGFloat(1 - Ramp.unit(card.rise)) * 40 }
-            ZStack(alignment: .topLeading) {
-                ForEach(stage.toasts) { toast in
+        let cardTop =
+            stage.toastsUp.contains(true) && stage.cardUp
+            ? stage.card.map { card in stage.screen.card.minY + CGFloat(1 - Ramp.unit(card.rise)) * 40 } : nil
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<HUDStage.toastSlots, id: \.self) { slot in
+                if let toast = stage.toasts[slot] {
                     ToastView(frame: toast, screen: stage.screen, cardTop: cardTop, calm: stage.calm)
+                        .opacity(stage.toastsUp[slot] ? 1 : 0)
                 }
             }
         }

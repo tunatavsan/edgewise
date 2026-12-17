@@ -173,14 +173,50 @@ enum HUDSide: Sendable, Equatable {
 @MainActor enum BottomBar {
     private static var seen: [CGDirectDisplayID: (height: CGFloat, at: Double)] = [:]
 
-    /// How far a bar of another app reaches up from `screen`'s bottom edge; 0 when there is none. Looked up at most
-    /// every two seconds per screen.
-    static func height(on screen: NSScreen, now: Double) -> CGFloat {
+    /// How far a bar of another app reaches up from `screen`'s bottom edge; 0 when there is none.
+    ///
+    /// Reading the window list takes several milliseconds, more than a 120 Hz frame, so it is read on the main thread
+    /// only the first time for a screen. After that the last height answers at once and, when it is over two seconds
+    /// old, a fresh one is read off the main thread; `changed` runs if it differs. `prime()` reads every screen at
+    /// launch, so even the first card does not wait.
+    static func height(on screen: NSScreen, now: Double, changed: @escaping @MainActor () -> Void) -> CGFloat {
         let display = number(of: screen)
-        if let kept = seen[display], now - kept.at < 2 { return kept.height }
-        let height = measure(on: screen)
-        seen[display] = (height, now)
-        return height
+        guard let kept = seen[display] else {
+            let height = place(of: screen).map { measure(frame: $0.frame, primaryTop: $0.primaryTop) } ?? 0
+            seen[display] = (height, now)
+            return height
+        }
+        if now - kept.at >= 2, let place = place(of: screen) {
+            seen[display] = (kept.height, now)
+            refresh(display, place, changed: changed)
+        }
+        return kept.height
+    }
+
+    /// Reads every screen's bar off the main thread.
+    static func prime() {
+        for screen in NSScreen.screens {
+            guard let place = place(of: screen) else { continue }
+            refresh(number(of: screen), place, changed: {})
+        }
+    }
+
+    private static func place(of screen: NSScreen) -> (frame: CGRect, primaryTop: CGFloat)? {
+        NSScreen.screens.first.map { (screen.frame, $0.frame.maxY) }
+    }
+
+    private static func refresh(
+        _ display: CGDirectDisplayID, _ place: (frame: CGRect, primaryTop: CGFloat),
+        changed: @escaping @MainActor () -> Void
+    ) {
+        Task.detached(priority: .userInitiated) {
+            let height = measure(frame: place.frame, primaryTop: place.primaryTop)
+            await MainActor.run {
+                let before = seen[display]?.height
+                seen[display] = (height, CACurrentMediaTime())
+                if before != height { changed() }
+            }
+        }
     }
 
     /// The last height seen on `screen`, without looking again.
@@ -190,13 +226,14 @@ enum HUDSide: Sendable, Equatable {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
     }
 
-    private static func measure(on screen: NSScreen) -> CGFloat {
-        guard let primaryTop = NSScreen.screens.first?.frame.maxY,
+    /// `frame` is the screen's, `primaryTop` the top of the primary display, both in AppKit coordinates. Safe off the
+    /// main thread: it reads only the window list.
+    nonisolated private static func measure(frame: CGRect, primaryTop: CGFloat) -> CGFloat {
+        guard
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]]
         else { return 0 }
         let own = ProcessInfo.processInfo.processIdentifier
-        let frame = screen.frame
         var reach: CGFloat = 0
         for window in windows {
             // The system's Dock is in the visible frame already; the window server's own windows are not bars.

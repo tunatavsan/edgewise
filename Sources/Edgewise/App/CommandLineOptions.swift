@@ -13,12 +13,13 @@ enum CommandLineOptions {
           --selftest [--seconds=N]  run the gesture engine on live touches without acting, then report
           --snapshot-ui=<folder>    render the window's screens to PNG files, off screen
           --snapshot-hud=<folder>   render every HUD state and motion filmstrip to PNG files, off screen
+          --preview-hud             play the HUD preview on screen and print each motion's frame timing (changes nothing)
           --calibration-feed=<frames.jsonl>  run a recorded session through calibration, off screen
         """
 
     /// Options that take no value, and those written `--name=value` (or bare, where the value is optional).
     private static let plain: Set<String> = ["--release", "--devices", "--levels", "--window", "--outputs", "--diagnose", "--selftest",
-        "--now-playing", "--kill-helper", "--seek-here"]
+        "--preview-hud", "--now-playing", "--kill-helper", "--seek-here"]
     private static let valued: Set<String> = ["--now-playing", "--seconds", "--snapshot-ui", "--snapshot-hud",
         "--calibration-feed"]
 
