@@ -1,24 +1,22 @@
 import Foundation
 
-/// The bottom strip of the trackpad, split into three tap zones (left, middle, right), plus sideways flicks that start
-/// anywhere from the bottom edge up to `flickZone` (the strip included; a tap and a flick differ by movement). What each tap and flick does is in `Bindings`.
+/// The bottom strip of the trackpad: one place for media. A tap acts by where it lands (three zones: left, middle,
+/// right); a quick sideways flick starting in the same strip acts by its direction. A tap and a flick differ by
+/// movement only (a tap moves at most 2 mm, a flick at least 9 mm sideways). What each does is in `Bindings`.
 public struct BottomSettings: Codable, Sendable, Equatable {
     /// Taps in the strip act (by default: back 10 s, play or pause, forward 10 s).
     public var taps = true
     /// Sideways flicks act (by default: previous and next track).
     public var flicks = true
-    /// Share of the pad height, from the bottom edge, a tap must land in (0.15 is about 11.5 mm on a 14-inch MacBook
-    /// Pro). The author's taps landed within it; the pointer is rarely put down this low.
+    /// Share of the pad height, from the bottom edge, that a tap must land in and a flick must start in (0.15 is about
+    /// 11.5 mm on a 14-inch MacBook Pro). The author's taps landed within it, and their own calibration had put the
+    /// flicks' start at 10 mm; the pointer is rarely put down this low. Calibration sets it from both.
     public var stripHeight = 0.15
-    public static let stripHeightRange = 0.08...0.25
+    public static let stripHeightRange = 0.08...0.32
     /// Share of the pad width taken by the middle zone, centred; the side zones share the rest equally. A third each by
     /// default.
     public var middleWidth = 1.0 / 3.0
     public static let middleWidthRange = 0.2...0.6
-    /// Share of the pad height, from the bottom edge, where a flick must start (0.28 is about 22 mm). The author found
-    /// 17 mm low and 29 mm "far too high" (2026-12-14) and later lowered it to 10 mm in calibration.
-    public var flickZone = 0.28
-    public static let flickZoneRange = 0.13...0.45
 
     public init() {}
 
@@ -81,7 +79,7 @@ public struct MediaSettings: Codable, Sendable, Equatable {
 }
 
 extension BottomSettings {
-    private enum CodingKeys: String, CodingKey { case taps, flicks, stripHeight, middleWidth, flickZone }
+    private enum CodingKeys: String, CodingKey { case taps, flicks, stripHeight, middleWidth }
 
     public init(from decoder: Decoder) throws {
         self.init()
@@ -90,7 +88,6 @@ extension BottomSettings {
         flicks = c.value(.flicks, flicks)
         stripHeight = c.number(.stripHeight, stripHeight, Self.stripHeightRange)
         middleWidth = c.number(.middleWidth, middleWidth, Self.middleWidthRange)
-        flickZone = c.number(.flickZone, flickZone, Self.flickZoneRange)
     }
 }
 

@@ -80,7 +80,8 @@ import Testing
         #expect(settings.appearance.glass == .lens)
         #expect(!settings.bottom.taps)
         #expect(settings.bottom.flicks)
-        #expect(settings.bottom.flickZone == 0.13)
+        // Edgewise 1's flick zone has no counterpart: flicks start in the strip, whose height is the default.
+        #expect(settings.bottom.stripHeight == BottomSettings().stripHeight)
         #expect(settings.bindings[.bottomFlickLeft] == .nextTrack)
         #expect(settings.bindings[.bottomFlickRight] == .previousTrack)
         #expect(settings.bindings[.bottomMiddleTap] == .playPause)

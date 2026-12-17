@@ -307,7 +307,7 @@ enum CalibrationJudge {
         case .bottomTap:
             return touch.startY > settings.bottom.stripHeight ? "Landed above the bottom strip" : "Not recognised as a tap"
         case .bottomFlick:
-            return touch.startY > settings.bottom.flickZone ? "Started too high for a flick" : "Not recognised as a flick"
+            return touch.startY > settings.bottom.stripHeight ? "Started above the bottom strip" : "Not recognised as a flick"
         case .topScrub:
             return 1 - touch.startY > settings.top.band ? "Landed too far from the top edge" : "Not recognised"
         case .cornerDoubleTap: return "Landed outside the corner"

@@ -84,7 +84,7 @@ struct PadLayout: Equatable {
         self.surface = surface
         let bottom = settings.bottom
         let strip = bottom.stripHeight
-        let flick = max(bottom.flickZone, strip)
+        let flick = max(bottom.stripHeight, strip)
         let side = (1 - bottom.middleWidth) / 2
         let cornerWidth = settings.corners.sizeMillimetres / surface.widthMillimetres
         let cornerHeight = settings.corners.sizeMillimetres / surface.heightMillimetres
@@ -200,15 +200,15 @@ struct PadLayout: Equatable {
         case .stripHeight:
             settings.bottom.stripHeight = clamp(
                 snap(Double(point.y), height), BottomSettings.stripHeightRange,
-                upper: settings.bottom.flickZone - minimumGap)
+                upper: settings.bottom.stripHeight - minimumGap)
         case .flickZone:
-            settings.bottom.flickZone = clamp(
-                snap(Double(point.y), height), BottomSettings.flickZoneRange,
+            settings.bottom.stripHeight = clamp(
+                snap(Double(point.y), height), BottomSettings.stripHeightRange,
                 upper: 1 - settings.top.band - minimumEdgeRun, lower: settings.bottom.stripHeight + minimumGap)
         case .topBand:
             settings.top.band = clamp(
                 snap(1 - Double(point.y), height), TopSettings.bandRange,
-                upper: 1 - settings.bottom.flickZone - minimumEdgeRun)
+                upper: 1 - settings.bottom.stripHeight - minimumEdgeRun)
         case .middleLeft, .middleRight:
             let x = Double(point.x)
             let side = handle == .middleLeft ? x : 1 - x
@@ -229,7 +229,7 @@ struct PadLayout: Equatable {
     static func millimetres(of handle: PadHandle, in settings: EdgewiseSettings, surface: Surface) -> Double {
         switch handle {
         case .stripHeight: settings.bottom.stripHeight * surface.heightMillimetres
-        case .flickZone: settings.bottom.flickZone * surface.heightMillimetres
+        case .flickZone: settings.bottom.stripHeight * surface.heightMillimetres
         case .topBand: settings.top.band * surface.heightMillimetres
         case .middleLeft, .middleRight: settings.bottom.middleWidth * surface.widthMillimetres
         case .cornerLeft, .cornerRight: settings.corners.sizeMillimetres
@@ -263,7 +263,7 @@ struct PadLayout: Equatable {
         case .stripHeight:
             return BottomSettings.stripHeightRange.lowerBound * height...BottomSettings.stripHeightRange.upperBound * height
         case .flickZone:
-            return BottomSettings.flickZoneRange.lowerBound * height...BottomSettings.flickZoneRange.upperBound * height
+            return BottomSettings.stripHeightRange.lowerBound * height...BottomSettings.stripHeightRange.upperBound * height
         case .topBand: return TopSettings.bandRange.lowerBound * height...TopSettings.bandRange.upperBound * height
         case .middleLeft, .middleRight:
             return BottomSettings.middleWidthRange.lowerBound * width...BottomSettings.middleWidthRange.upperBound * width

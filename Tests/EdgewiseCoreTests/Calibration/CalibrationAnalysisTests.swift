@@ -168,7 +168,7 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
     @Test func flicksStartingHighGetATallerZone() throws {
         var hand = CalibrationTestHand()
         hand.step = "bottomFlicks"
-        let y = 26 / height
+        let y = 14 / height
         for _ in 0..<3 { hand.flick(from: 0.3, to: 0.6, y: y) }
         for _ in 0..<3 { hand.flick(from: 0.6, to: 0.3, y: y) }
         let result = CalibrationAnalysis.analyze(hand.recording, current: Settings())
@@ -176,7 +176,8 @@ private func slidingHand(landing: [Double]) -> CalibrationTestHand {
         #expect(row.title == "Bottom flicks")
         #expect(row.before == 0)
         #expect(row.after == 6)
-        #expect(abs(result.proposed.bottom.flickZone * height - 27.5) < 0.1)
+        // Flicks start in the bottom strip: it grows to hold them.
+        #expect(abs(result.proposed.bottom.stripHeight * height - 15.5) < 0.1)
     }
 
     @Test func scrubsLandingLowGetATallerTopBand() throws {

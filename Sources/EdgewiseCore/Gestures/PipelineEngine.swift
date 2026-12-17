@@ -35,7 +35,7 @@ struct PipelineEngine: Sendable {
             region: .topCorners(millimetres: configuration.corners.sizeMillimetres), surface: surface,
             maximumContactSize: configuration.thresholds.maxContactSize)
         swipe = BottomSwipe(thresholds: configuration.thresholds, surface: surface)
-        swipe.setZone(configuration.bottom.flickZone)
+        swipe.setZone(configuration.bottom.stripHeight)
     }
 
     var claimedContactID: Int? { edge.activeID ?? scrub.beganID }
@@ -73,7 +73,7 @@ struct PipelineEngine: Sendable {
         corner.region = .topCorners(millimetres: new.corners.sizeMillimetres)
         corner.maximumContactSize = new.thresholds.maxContactSize
         swipe = BottomSwipe(thresholds: new.thresholds, surface: surface)
-        swipe.setZone(new.bottom.flickZone)
+        swipe.setZone(new.bottom.stripHeight)
         return events
     }
 

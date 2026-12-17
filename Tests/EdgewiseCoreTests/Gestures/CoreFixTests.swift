@@ -295,7 +295,7 @@ private func beganScrub(_ rig: inout Rig) -> Double {
 }
 
 @Suite struct FlickZoneWordingTests {
-    // The docs say a flick starts anywhere up to `flickZone`, strip included; tap and flick differ by movement.
+    // A flick starts in the bottom strip, where taps land too; tap and flick differ by movement.
     @Test func aFlickMayStartInsideTheTapStrip() {
         var rig = Rig()
         rig.frame([contact(1, 0.4, 0.05)])

@@ -202,12 +202,12 @@ func high(_ millimetres: Double) -> Double { millimetres / 76.8 }
         #expect(verdicts[0].kind == .bottomFlick && verdicts[0].accepted)
     }
 
-    @Test func aFlickStartingAboveItsZoneIsIgnored() {
+    @Test func aFlickStartingAboveTheStripIsIgnored() {
         var rig = Rig()
         rig.touch(stroke(from: (0.5, 0.35), to: (0.5 + wide(14), 0.35), steps: 12))
         #expect(rig.events.isEmpty)
         var configuration = GestureConfiguration()
-        configuration.bottom.flickZone = 0.4
+        configuration.bottom.stripHeight = 0.4
         var taller = Rig(configuration)
         taller.touch(stroke(from: (0.5, 0.35), to: (0.5 + wide(14), 0.35), steps: 12))
         #expect(taller.events == [.bottomFlick(.right)])

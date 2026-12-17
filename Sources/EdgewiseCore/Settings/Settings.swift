@@ -247,10 +247,7 @@ public struct Settings: Codable, Sendable, Equatable {
         else { return settings }
         if let taps = swipe["taps"] as? Bool { settings.bottom.taps = taps }
         if let flicks = swipe["enabled"] as? Bool { settings.bottom.flicks = flicks }
-        if let zone = swipe["flickZone"] as? Double, zone.isFinite {
-            settings.bottom.flickZone = min(max(zone, BottomSettings.flickZoneRange.lowerBound),
-                BottomSettings.flickZoneRange.upperBound)
-        }
+        // Edgewise 1's separate flick zone is gone: flicks start in the bottom strip, like taps.
         if let nextOnRight = swipe["nextOnRight"] as? Bool, !nextOnRight {
             settings.bindings[.bottomFlickLeft] = .nextTrack
             settings.bindings[.bottomFlickRight] = .previousTrack

@@ -30,7 +30,7 @@ struct CalibrationEvaluation {
 
 /// The settings the analysis may change, each with how it narrows and what it needs as evidence.
 enum CalibrationKnob: CaseIterable {
-    case band, maxContactSize, palmElongation, stripHeight, flickZone, topBand, cornerSize
+    case band, maxContactSize, palmElongation, stripHeight, topBand, cornerSize
 
     func value(_ settings: Settings) -> Double {
         switch self {
@@ -38,7 +38,6 @@ enum CalibrationKnob: CaseIterable {
         case .maxContactSize: settings.thresholds.maxContactSize
         case .palmElongation: settings.thresholds.palmElongation
         case .stripHeight: settings.bottom.stripHeight
-        case .flickZone: settings.bottom.flickZone
         case .topBand: settings.top.band
         case .cornerSize: settings.corners.sizeMillimetres
         }
@@ -50,7 +49,6 @@ enum CalibrationKnob: CaseIterable {
         case .maxContactSize: settings.thresholds.maxContactSize = value
         case .palmElongation: settings.thresholds.palmElongation = value
         case .stripHeight: settings.bottom.stripHeight = value
-        case .flickZone: settings.bottom.flickZone = value
         case .topBand: settings.top.band = value
         case .cornerSize: settings.corners.sizeMillimetres = value
         }
@@ -61,7 +59,7 @@ enum CalibrationKnob: CaseIterable {
         switch self {
         case .band: 0.5 / surface.widthMillimetres
         case .maxContactSize, .palmElongation: 0.05
-        case .stripHeight, .flickZone, .topBand: 0.5 / surface.heightMillimetres
+        case .stripHeight, .topBand: 0.5 / surface.heightMillimetres
         case .cornerSize: 0.5
         }
     }
@@ -73,7 +71,6 @@ enum CalibrationKnob: CaseIterable {
         case .maxContactSize: GestureThresholds().maxContactSize
         case .palmElongation: 1.5
         case .stripHeight: BottomSettings.stripHeightRange.lowerBound
-        case .flickZone: BottomSettings.flickZoneRange.lowerBound
         case .topBand: TopSettings.bandRange.lowerBound
         case .cornerSize: CornerSettings.sizeRange.lowerBound
         }
@@ -84,8 +81,7 @@ enum CalibrationKnob: CaseIterable {
         switch self {
         case .band, .palmElongation: [.edge]
         case .maxContactSize: [.edge, .tap, .corner]
-        case .stripHeight: [.tap]
-        case .flickZone: [.flick]
+        case .stripHeight: [.tap, .flick]
         case .topBand: [.scrub]
         case .cornerSize: [.corner]
         }
@@ -96,8 +92,7 @@ enum CalibrationKnob: CaseIterable {
         switch self {
         case .band: [.rightEdge, .leftEdge]
         case .maxContactSize, .palmElongation: [.rightEdge, .leftEdge, .bottomTaps, .bottomFlicks, .topScrub, .cornerTaps]
-        case .stripHeight: [.bottomTaps]
-        case .flickZone: [.bottomFlicks]
+        case .stripHeight: [.bottomTaps, .bottomFlicks]
         case .topBand: [.topScrub]
         case .cornerSize: [.cornerTaps]
         }
@@ -250,8 +245,10 @@ struct CalibrationAnalyzer {
                 (zone: evaluation.target(step: .bottomTaps, group: index), touch: group.touches[0])
             }
         } ?? []
+        // One strip for taps and flicks: tall enough for where both landed.
+        var stripNeed: Double?
         if taps.count >= minimumSamples, let top = Self.percentile(taps.map { $0.touch.startY * height }, 0.9) {
-            settings.bottom.stripHeight = clamp(tenth(top + 1.5) / height, BottomSettings.stripHeightRange)
+            stripNeed = tenth(top + 1.5)
         }
         // Middle zone: halfway between the middle taps' furthest and the side taps' nearest distance from the centre.
         let middle = taps.filter { $0.zone == .bottomTap(.middle) }.map { abs($0.touch.startX - 0.5) }
@@ -262,7 +259,10 @@ struct CalibrationAnalyzer {
 
         let flicks = touches(.bottomFlicks)
         if flicks.count >= minimumSamples, let top = Self.percentile(flicks.map { $0.startY * height }, 0.9) {
-            settings.bottom.flickZone = clamp(tenth(top + 1.5) / height, BottomSettings.flickZoneRange)
+            stripNeed = max(stripNeed ?? 0, tenth(top + 1.5))
+        }
+        if let stripNeed {
+            settings.bottom.stripHeight = clamp(stripNeed / height, BottomSettings.stripHeightRange)
         }
 
         let scrubs = touches(.topScrub)
@@ -394,7 +394,6 @@ struct CalibrationAnalyzer {
         add("Palm shape limit", old.thresholds.palmElongation, new.thresholds.palmElongation, plain)
         add("Bottom strip height", old.bottom.stripHeight * height, new.bottom.stripHeight * height, millimetres)
         add("Middle tap zone width", old.bottom.middleWidth * width, new.bottom.middleWidth * width, millimetres)
-        add("Flick zone height", old.bottom.flickZone * height, new.bottom.flickZone * height, millimetres)
         add("Top edge band", old.top.band * height, new.top.band * height, millimetres)
         add("Corner size", old.corners.sizeMillimetres, new.corners.sizeMillimetres, millimetres)
         add(
