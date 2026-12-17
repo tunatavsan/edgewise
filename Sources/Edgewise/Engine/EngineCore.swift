@@ -316,8 +316,8 @@ final class EngineCore: @unchecked Sendable {
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: items.count)
         case .tabs:
             return ScrubMath.position(millimetres: scrub.millimetres, step: scrub.step, count: nil)
-        case .off:
-            return nil
+        case .off, .windowPlacement, .outputDevice:
+            return nil  // TODO(wave4/core): window placement and output device
         }
     }
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import EdgewiseCore
 
@@ -36,8 +37,25 @@ struct LevelHUD: Sendable, Equatable {
     var cap: Double?
     /// Why the boost will not turn on ("Battery low", "Too warm", "In use"), while the finger is at the wall.
     var note: String?
-    /// The output's name when it is worth saying ("AirPods Pro"); nil for the built-in speakers and display.
+    /// Volume only: where the sound goes, by name ("MacBook Pro Speakers", "AirPods Pro"), always shown next to the
+    /// level; nil for brightness.
     var device: String?
+    /// Volume only: what kind of output `device` is, for its icon.
+    var deviceKind: OutputKind?
+}
+
+/// What kind of output the sound goes to.
+enum OutputKind: Sendable, Equatable {
+    /// The Mac's own speakers.
+    case speakers
+    /// AirPods of any model.
+    case airPods
+    /// Headphones: wired, or Bluetooth headphones other than AirPods.
+    case headphones
+    /// A display's speakers (HDMI, DisplayPort, Thunderbolt display).
+    case display
+    /// Anything else: USB, Bluetooth or AirPlay speakers, an interface.
+    case external
 }
 
 /// The media card: what is playing, after a bottom-strip gesture or when the item changes by itself.
@@ -71,6 +89,8 @@ struct ScrubHUD: Sendable, Equatable {
         var title: String
         /// For an app, the HUD loads its icon from the bundle identifier.
         var isApp: Bool
+        /// For an item that is not an app (an output device), an SF Symbol name for it.
+        var symbol: String? = nil
     }
 
     enum Phase: Sendable, Equatable {
@@ -91,6 +111,32 @@ struct ScrubHUD: Sendable, Equatable {
     var phase: Phase
 }
 
+/// The top-edge window placement: the layouts along the edge, the one under the finger, and where the window in front
+/// will go when the finger lifts.
+struct PlacementHUD: Sendable, Equatable {
+    enum Layout: String, Sendable, Equatable, CaseIterable {
+        case leftHalf, fill, rightHalf
+    }
+
+    /// The layouts in the order they lie along the edge, left to right.
+    var layouts: [Layout]
+    /// Index of the layout under the finger.
+    var selected: Int
+    /// Fractional progress toward the neighbouring layout (-1...1), so the highlight and the preview lead the finger.
+    var lead: Double
+    var phase: ScrubHUD.Phase
+    /// Where the window in front lands for each layout (same order as `layouts`), in AppKit screen coordinates (origin
+    /// at the bottom left of the primary display), on the screen that holds that window. Empty when nothing can be
+    /// placed.
+    var targets: [CGRect]
+    /// The visible frame of that screen (below the menu bar, beside the Dock), same coordinates; nil when unknown.
+    var screen: CGRect?
+    /// The app whose window will move ("Notes"); nil when there is none.
+    var appName: String?
+    /// Why nothing can be placed ("No window to place", "Needs Accessibility"); shown in place of the preview.
+    var failure: String?
+}
+
 /// A brief confirmation of a discrete action (a corner double tap, an action without a card of its own).
 struct ActionToast: Sendable, Equatable {
     var symbol: String
@@ -103,6 +149,7 @@ enum HUDUpdate: Sendable, Equatable {
     case level(LevelHUD)
     case media(MediaHUD)
     case scrub(ScrubHUD)
+    case placement(PlacementHUD)
     case toast(ActionToast)
     case hide(immediately: Bool)
 }

@@ -152,6 +152,8 @@ extension EdgeAction {
 extension TopMode {
     var title: String {
         switch self {
+        case .windowPlacement: "Window placement"
+        case .outputDevice: "Sound output"
         case .appSwitcher: "App switcher"
         case .tabs: "Tabs"
         case .off: "Off"
@@ -160,6 +162,8 @@ extension TopMode {
 
     var symbol: String {
         switch self {
+        case .windowPlacement: "rectangle.split.2x1"
+        case .outputDevice: "airpodspro"
         case .appSwitcher: "square.stack.3d.forward.dottedline.fill"
         case .tabs: "rectangle.topthird.inset.filled"
         case .off: "minus"
@@ -168,6 +172,8 @@ extension TopMode {
 
     var explanation: String {
         switch self {
+        case .windowPlacement: "Rest, then slide to choose left half, full screen or right half. Lift to place the window in front. Needs Accessibility."
+        case .outputDevice: "Rest, then slide to choose where the sound goes. Lift to switch."
         case .appSwitcher: "Steps through your open apps, most recent first. Lift to switch."
         case .tabs: "Steps through the tabs of the app in front. Needs Accessibility."
         case .off: "The top edge does nothing."

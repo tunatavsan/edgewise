@@ -270,8 +270,8 @@ enum SystemActionRoute: Equatable, Sendable {
             var flags = CGEventFlags.maskControl
             if steps < 0 { flags.insert(.maskShift) }
             return Self.press(keyCode: CGKeyCode(kVK_Tab), flags: flags, times: abs(steps))
-        case .off:
-            return nil
+        case .off, .windowPlacement, .outputDevice:
+            return nil  // TODO(wave4/core): window placement and output device
         }
     }
 

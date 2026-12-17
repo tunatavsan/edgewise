@@ -64,6 +64,7 @@ extension HUDUpdate {
         case .scrub: 2
         case .toast: 3
         case .hide: 4
+        case .placement: 5
         }
     }
 }

@@ -228,6 +228,7 @@ struct OutlineMotion {
         case .level(let next): showLevel(next)
         case .media(let next): showMedia(next)
         case .scrub(let next): showScrub(next)
+        case .placement: break  // TODO(wave4/hud): the old HUD is being replaced
         case .toast(let next): showToast(next, caution: false)
         case .hide(let immediately): hide(immediately: immediately)
         }
